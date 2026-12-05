@@ -155,6 +155,60 @@ Regenerate with **yarn 1** (`npx yarn@1.22.22 install --ignore-scripts`). The fi
 `# yarn lockfile v1`; Berry rewrites it wholesale into a different format. `--ignore-scripts` for
 the reason #870 established on the Angular side.
 
+### 6.5 tar 8 and Node 22 (2026-12-04)
+
+**Why `"tar": "^8.0.4"` overrides what its dependents ask for.** The open `tar` advisories (10 from
+Dependabot, 20 in `yarn npm audit`) are fixed only in tar 8; one of them only from 8.0.2. tar 8.0 is a new
+API: no Node streams and no callbacks, promise-only, Node 22 or later. `tar` reaches this tree only
+through `pacote` (`^7.4.3`, from `@angular/cli`) and `node-gyp` (`^7.5.4`). On 2026-12-04 even the newest
+`pacote` (22.0.2), `node-gyp` (13.1.0) and `npm` (12.2.3) still declared tar `^7`. So this resolution is
+safe only while nothing we run makes either of them extract an archive.
+
+**Measured, not assumed.** A tracer logged every load of `tar`, `pacote` or `node-gyp` (CommonJS and ESM).
+It ran in the image `angular/Dockerfile` builds, on the final lock. A control load proved that it sees them.
+
+- **Zero** loads in `yarn install --immutable --mode=skip-build`, `ng build --configuration production` and
+  `ng lint`.
+- `node-gyp` never runs: `enableScripts: false` plus `--mode=skip-build`.
+- `pacote` loads only for the CLI's package commands. `ng update` in list mode loads `pacote` and tar 8 and
+  works, because it reads registry metadata only.
+- The production `dist` built on Node 20 with tar 7 and on Node 22 with tar 8, both at `/app`, is
+  byte-identical (327 files).
+
+**Residual risk.** An install-mode `ng update` or `ng add` was not run, because it would change the
+project. If a CLI upgrade fails inside `tar`, drop this resolution for that upgrade.
+
+**Remove the resolution when** `pacote` declares tar `^8`: dependents that ask for 8 need no override.
+
+**Why `^8.0.4` and not a floor.** The entry it replaces, `>=7.5.11`, had no upper bound. A lock refresh
+already resolved it to tar 8.0.5 (measured), so the major bump could have arrived unreviewed. `^8.0.4`
+keeps tar inside the major that was traced. Measured the other way: pinning `^7.5.11` resolves 7.5.24, and
+`yarn npm audit` shows 19 tar advisories again (7.5.24 fixes only one of the 20).
+
+**Node 22.** tar 8 declares `engines.node >=22`, and Node 20 reached end of life on 2026-04-30. So
+`angular/Dockerfile`'s base, `commitlint.yml` and `security.yml` moved to Node 22. `ci.yml`, `release.yml`
+and the AuthServer image were already on it.
+
+**Same-major fixes folded in.** The same audit showed three more, all dev or test tooling:
+
+| Package | Was | Now | Why it needs a global entry |
+| --- | --- | --- | --- |
+| `cross-spawn` | 7.0.6 | `^7.1.1` (7.1.2) | Windows command injection, 1 critical and 2 high |
+| `engine.io` | 6.6.11 | `^6.6.13` (6.6.13) | 2 high denial-of-service, reached through karma's socket.io |
+| `ws` | 8.22.0 | `^8.23.1` (8.23.1) | 1 high denial-of-service; its dependents pin `~8.21.0` and `~8.18.3` |
+
+The global entries stop each one sliding back. `ws` was already a global entry and was raised in place.
+
+**Not fixable here.** `.github/tools/semantic-release/package-lock.json` carries npm 11.21.3's BUNDLED
+`tar` 7.5.22, `glob` 13.0.6 and `minimatch` 10.2.5.
+
+- An npm `overrides` entry does not reach bundled packages (tested), and npm 12.2.3 still bundles tar `^7`.
+- That job is CI-only and runs `npm ci --ignore-scripts`.
+- Those alerts are dismissed as "no fix upstream". Re-check them when npm bundles tar 8.
+
+`glob` 7.2.3 (karma, rimraf 3) is in a broad `glob` advisory with no 7.x fix. karma needs glob 7, so it
+stays until karma moves.
+
 ---
 ---
 
