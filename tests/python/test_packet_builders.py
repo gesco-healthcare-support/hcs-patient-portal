@@ -186,6 +186,37 @@ class DoctorPageTest(unittest.TestCase):
             header)
         self.assertNotIn("##Appointments.AppointmentType##", header)
 
+    HISTORY_GROUPS = {
+        "packet.doctor.history.mri_done": ("MRI done for this injury?", ["Yes", "No"]),
+        "packet.doctor.history.surgery": ("Surgery for this injury?", ["Yes", "No"]),
+        "packet.doctor.history.currently_treating": ("Currently treating?", ["Yes", "No"]),
+        "packet.doctor.history.currently_working": ("Currently working?", ["Yes", "No"]),
+    }
+
+    def _history_radios(self, html):
+        found = {}
+        for name, value in re.findall(r'<input type="radio" name="(packet\.doctor\.history\.[a-z_]+)" value="([^"]*)">',
+                                      html):
+            found.setdefault(name, []).append(value)
+        return found
+
+    def test_page_one_asks_the_four_history_questions_yes_then_no(self):
+        """The Case Tracker's Yes/No questions (2026-12-04). WeasyPrint names a button's on-state by its position, so
+        Yes must come first: in the PDF Yes is /0 and No is /1, and the Case Tracker fills by that."""
+        html = self.mod.page1()
+        self.assertEqual(
+            {name: options for name, (_label, options) in self.HISTORY_GROUPS.items()}, self._history_radios(html))
+        for label, _options in self.HISTORY_GROUPS.values():
+            self.assertIn(f'<td class="rowlabel">{label}</td>', html)
+
+    def test_the_history_questions_reach_the_sent_and_the_blank_packet(self):
+        """They are questions, not per-case values, so the blank copy keeps them exactly as the sent one."""
+        for variant in ("doctor", "doctor-blank", "doctor-landscape"):
+            with self.subTest(variant=variant):
+                radios = self._history_radios(self.mod.build_variant(self.mod.VARIANTS[variant]))
+                self.assertEqual(
+                    {name: options for name, (_label, options) in self.HISTORY_GROUPS.items()}, radios)
+
     def test_small_joint_injection_carries_the_office_code_11(self):
         """Office code as the 10-2026 fee ticket prints it (it was 711). The code also names the
         row's fee box, so the field is packet.doctor.fee.c1.11."""
