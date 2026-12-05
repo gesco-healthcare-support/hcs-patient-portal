@@ -1497,6 +1497,28 @@ by when they were entered; claim numbers are distinct, and the fifth line carrie
 with `, `. The exam is `MM/DD/YYYY at h:mm AM`. Values are upper case except the doctor's name, which is the office's
 letterhead text.
 
+### Yes/No questions on doctor packet page 1 (ADDED 2026-12-04)
+
+**Where.** Page 1 of the doctor packet, in a "History" table beside Vitals. They are in the emailed doctor packet AND
+in the blank doctor packet (`.../forms/doctor-packet`), with the same names. They arrive unanswered. Doctor packets
+already sent are not re-rendered; only packets generated after the release have them.
+
+| Printed question | Field (one radio group each) |
+| --- | --- |
+| MRI done for this injury? | `packet.doctor.history.mri_done` |
+| Surgery for this injury? | `packet.doctor.history.surgery` |
+| Currently treating? | `packet.doctor.history.currently_treating` |
+| Currently working? | `packet.doctor.history.currently_working` |
+
+**Values.** Each group is a radio field (`/FT /Btn`, radio flag set) with `/Opt ["Yes", "No"]`, in that order. Its two
+buttons' on-states are POSITIONS, not words: the Yes button is `/0` and the No button is `/1`, as on the existing page-1
+groups (`packet.doctor.obs.limps_side` is `/Opt ["R", "L"]` with `/0` and `/1`). To answer Yes, set the field's `/V`
+to `/0`, the Yes button's `/AS` to `/0` and the No button's `/AS` to `/Off`; for No, use `/1` and the other button. A
+filler library that resolves through `/Opt` can pass "Yes" or "No". An answer can be cleared again (`/Off`).
+
+**ETag.** The blank doctor packet's ETag changes once with this release (its template changed); replace your copy on
+the next `200`. The blank patient packet is unchanged.
+
 ## Coordination
 
 NOTE 2026-09-24: the two "provides" lists below predate the September thread and have NOT been
