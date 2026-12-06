@@ -506,7 +506,7 @@ appointment (all party blocks, not just the employer), as everywhere else in sec
 | `fileName`     | string                | No                             | docs: `AppointmentDocument.FileName` (original). packets: SYNTHESIZED, always `.pdf`.                                                      |
 | `contentType`  | string                | Yes                            | docs: `AppointmentDocument.ContentType` (nullable) - `application/pdf`, `image/jpeg`, `image/png` (§D). packets: ALWAYS `application/pdf`. |
 | `fileSize`     | number (int64 bytes)  | packets: YES (null)            | docs: `AppointmentDocument.FileSize`. packets: NOT STORED - emitter stats MinIO or sends null.                                             |
-| `status`       | string                | No                             | docs: `Uploaded` / `Accepted` / `Rejected` / `Pending`. packets: `Generating` / `Generated` / `Failed`.                                    |
+| `status`       | string                | No                             | docs: ALWAYS `Accepted` in an upsert (not-accepted uploads are omitted, below). packets: `Generating` / `Generated` / `Failed`.            |
 | `objectKey`    | string                | No (omitted entries have none) | fully-qualified within `bucket` = `tenants/{tenantId}/` + row `BlobName`. OPAQUE - use verbatim.                                           |
 | `createdAtUtc` | string (ISO-8601 UTC) | No                             | docs: `CreationTime`. packets: `AppointmentPacket.GeneratedAt`.                                                                            |
 | `documentType` | string                | uploaded docs only, Yes        | DERIVED from `AppointmentDocumentTypeId` -> name, else `OtherDocumentTypeName`, else null.                                                 |
@@ -517,6 +517,19 @@ carry `(pending-upload)` and have no object; packets not `Generated` have no obj
 opaque; packets are ALWAYS `application/pdf` (two portal read paths mislabel them DOCX -
 `AppointmentDocumentsAppService.cs:811`, `AppointmentPacketsAppService.cs:183` - portal bugs the
 emitter avoids); `fileSize` may be null for packets.
+
+ONLY ACCEPTED UPLOADS ARE LISTED (CORRECTED 2026-12-06). An uploaded document appears in a `documents[]`
+array -- an intake, the reconcile read (§F) or a document update (§E) -- only once staff have accepted it:
+
+- `Uploaded` (waiting for staff review) is omitted. It first reaches you in the document update its
+  acceptance writes.
+- `Rejected` is omitted. The rejection itself reached you as a removal (§C), so a later intake does not
+  bring it back. If staff later accept a replacement file under the same `id`, it comes back as `Accepted`.
+- `Pending` (a required-document placeholder with no file yet) is omitted, as before.
+
+This is what the revision note at the top of this file already promised ("only staff-vetted documents").
+Before this correction, intake and reconcile bodies also listed `Uploaded` and `Rejected` uploads. A staff
+upload is accepted as it is stored, so it arrives in the next intake re-push (§E2).
 
 ---
 
@@ -591,8 +604,11 @@ may be null - trust the `fileName` extension). Generated packets are always `app
   - accept/reject -> `AppointmentDocumentAcceptedEto` (`:716`) / `AppointmentDocumentRejectedEto` (`:748`)
   - packet generated -> `PacketGeneratedEto` (`GenerateAppointmentPacketJob.cs:221`)
   - delete -> a NEW delete event (does not exist yet; §C/§J)
-- A `Pending` doc becoming `Uploaded`, or a packet reaching `Generated`, first appears here with a
-  real `objectKey` - your signal it is fetchable.
+- ~~A `Pending` doc becoming `Uploaded`, or a packet reaching `Generated`, first appears here with a
+  real `objectKey` - your signal it is fetchable.~~ **CORRECTED 2026-12-06:** a party's upload (into a
+  `Pending` placeholder or not) first appears here when staff ACCEPT it, with status `Accepted` and a real
+  `objectKey`. A packet first appears here when it reaches `Generated`. See "Only accepted uploads are
+  listed" under §B.
 
 ---
 

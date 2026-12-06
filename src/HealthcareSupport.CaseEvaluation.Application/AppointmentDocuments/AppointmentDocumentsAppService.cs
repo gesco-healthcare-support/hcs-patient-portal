@@ -400,6 +400,11 @@ public class AppointmentDocumentsAppService : CaseEvaluationAppService, IAppoint
         await _documentRepository.UpdateAsync(entity);
 
         // The intake payload lists the documents, so the new row must be visible to the handler's reads.
+        // The re-push matters for a STAFF upload: it lands Accepted, raises no accept event, and so
+        // reaches the Case Tracker only through this intake. A party upload lands Uploaded, which the
+        // intake does not list (only accepted documents are sent), so the content is unchanged and the
+        // content-keyed enqueue collapses onto the existing intake row. That document goes out as a
+        // document update when staff accept it.
         await CurrentUnitOfWork!.SaveChangesAsync();
         var appointmentForPush = await _appointmentRepository.FindAsync(appointmentId);
         if (appointmentForPush != null)

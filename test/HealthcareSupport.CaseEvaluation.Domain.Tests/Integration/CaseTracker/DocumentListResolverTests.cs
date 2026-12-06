@@ -19,7 +19,8 @@ namespace HealthcareSupport.CaseEvaluation.Integration.CaseTracker;
 /// <see cref="DocumentListResolver"/>: which uploaded documents are published, and how each one's
 /// category label is chosen. The category repository stub applies the resolver's own predicate to a
 /// set that always includes a decoy category, so "only the referenced categories are read" is shown
-/// against one that could have been picked up. All data is synthetic.
+/// against one that could have been picked up. Documents default to Accepted, the only status that
+/// is published, so a test about labels is not also a test about review. All data is synthetic.
 /// </summary>
 public class DocumentListResolverTests
 {
@@ -43,7 +44,7 @@ public class DocumentListResolverTests
     private static AppointmentDocument Document(
         Guid? typeId = null,
         string? otherTypeName = null,
-        DocumentStatus status = DocumentStatus.Uploaded) =>
+        DocumentStatus status = DocumentStatus.Accepted) =>
         new(
             Guid.NewGuid(),
             Office,
@@ -182,5 +183,37 @@ public class DocumentListResolverTests
         entries.ShouldAllBe(e => e.DocumentType == "TEST-Medical Records");
         await h.Types.Received(1).GetListAsync(
             Arg.Any<Expression<Func<AppointmentDocumentType, bool>>>(), Arg.Any<bool>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task TheFullList_CarriesOnlyTheAcceptedUpload_NotTheUnreviewedOrTheRejectedOne()
+    {
+        // The intake and reconcile list. All three have a real object behind them; only the status
+        // differs. The two left out are typed with the decoy category, so reading it would show too.
+        var accepted = Document(typeId: MedicalRecordsTypeId);
+        var unreviewed = Document(typeId: DecoyTypeId, status: DocumentStatus.Uploaded);
+        var rejected = Document(typeId: DecoyTypeId, status: DocumentStatus.Rejected);
+        var h = Build(accepted, unreviewed, rejected);
+
+        var entries = await h.Resolver.ResolveAsync(TheAppointment());
+
+        entries.Select(e => e.Id).ShouldBe(new[] { accepted.Id });
+        entries.Single().Status.ShouldBe(nameof(DocumentStatus.Accepted));
+        entries.ShouldNotContain(e => e.DocumentType == "TEST-Decoy category");
+    }
+
+    [Theory]
+    [InlineData(DocumentStatus.Uploaded)]
+    [InlineData(DocumentStatus.Rejected)]
+    public async Task OneUploadThatIsNotAccepted_IsNotPublished_AndNoCategoryIsRead(DocumentStatus status)
+    {
+        // What the accept handler and the dead-letter requeuer get for a document that is not (or no
+        // longer) accepted. Positive control: OneCategorisedDocument_IsLabelledWithItsCategory_UnderItsOffice,
+        // the same document as Accepted.
+        var document = Document(typeId: MedicalRecordsTypeId, status: status);
+        var h = Build(document);
+
+        (await h.Resolver.ResolveDocumentAsync(document.Id, Office)).ShouldBeNull();
+        await h.Types.DidNotReceiveWithAnyArgs().GetListAsync(default!, default, default);
     }
 }

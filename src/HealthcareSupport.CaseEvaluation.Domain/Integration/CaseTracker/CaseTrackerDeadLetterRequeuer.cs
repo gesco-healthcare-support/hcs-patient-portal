@@ -90,6 +90,10 @@ public class CaseTrackerDeadLetterRequeuer : ITransientDependency
         foreach (var documentId in listed.Where(i => !i.IsPacket).Select(i => i.Id).Distinct())
         {
             var entry = await _documentListResolver.ResolveDocumentAsync(documentId, officeId, cancellationToken);
+
+            // The resolver already returns accepted documents only (DocumentEntryMapper.IsFetchable).
+            // The status check stays so this decision does not depend on that rule: anything not
+            // accepted is sent as a removal.
             if (entry != null && string.Equals(entry.Status, nameof(DocumentStatus.Accepted), StringComparison.Ordinal))
             {
                 upserts.Add(entry);
