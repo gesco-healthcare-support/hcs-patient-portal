@@ -528,8 +528,11 @@ array -- an intake, the reconcile read (§F) or a document update (§E) -- only 
 - `Pending` (a required-document placeholder with no file yet) is omitted, as before.
 
 This is what the revision note at the top of this file already promised ("only staff-vetted documents").
-Before this correction, intake and reconcile bodies also listed `Uploaded` and `Rejected` uploads. A staff
-upload is accepted as it is stored, so it arrives in the next intake re-push (§E2).
+Before this correction, intake and reconcile bodies also listed `Uploaded` and `Rejected` uploads.
+
+A file uploaded by STAFF is accepted as it is stored, so it arrives in an intake re-push (§E2) sent at once,
+not in a document update. That holds for all three ways staff add a file: a new upload, a file for a required document,
+and a replacement of a rejected file (which brings back a document you were told to remove).
 
 ---
 

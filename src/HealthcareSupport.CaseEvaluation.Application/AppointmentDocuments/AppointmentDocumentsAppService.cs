@@ -399,18 +399,11 @@ public class AppointmentDocumentsAppService : CaseEvaluationAppService, IAppoint
         }
         await _documentRepository.UpdateAsync(entity);
 
-        // The intake payload lists the documents, so the new row must be visible to the handler's reads.
-        // The re-push matters for a STAFF upload: it lands Accepted, raises no accept event, and so
-        // reaches the Case Tracker only through this intake. A party upload lands Uploaded, which the
-        // intake does not list (only accepted documents are sent), so the content is unchanged and the
-        // content-keyed enqueue collapses onto the existing intake row. That document goes out as a
-        // document update when staff accept it.
-        await CurrentUnitOfWork!.SaveChangesAsync();
-        var appointmentForPush = await _appointmentRepository.FindAsync(appointmentId);
-        if (appointmentForPush != null)
-        {
-            await _caseTrackerRePush.HandleEventAsync(new EntityUpdatedEventData<Appointment>(appointmentForPush));
-        }
+        // The re-push matters for a STAFF upload (see RePushIntakeAsync). A party upload lands Uploaded,
+        // which the intake does not list (only accepted documents are sent); this method does not track
+        // the appointment, so the content is unchanged and the content-keyed enqueue collapses onto the
+        // existing intake row. That document goes out as a document update when staff accept it.
+        await RePushIntakeAsync(appointmentId);
 
         await _localEventBus.PublishAsync(new AppointmentDocumentUploadedEto
         {
@@ -460,6 +453,11 @@ public class AppointmentDocumentsAppService : CaseEvaluationAppService, IAppoint
         DocumentUploadGate.EnsureNotImmutable(document, isInternal);
 
         await OverwriteUploadedFileAsync(document, fileName, contentType, fileSize, content, isInternal);
+        if (isInternal)
+        {
+            // A staff file lands Accepted. See RePushIntakeAsync.
+            await RePushIntakeAsync(appointment.Id);
+        }
 
         await _localEventBus.PublishAsync(new AppointmentDocumentUploadedEto
         {
@@ -508,6 +506,12 @@ public class AppointmentDocumentsAppService : CaseEvaluationAppService, IAppoint
         var isInternal = await IsInternalActorAsync();
 
         await OverwriteUploadedFileAsync(document, fileName, contentType, fileSize, content, isInternal);
+        if (isInternal)
+        {
+            // A staff replacement lands Accepted. The Case Tracker was sent a removal when this file
+            // was rejected, so this intake is what brings the document back. See RePushIntakeAsync.
+            await RePushIntakeAsync(appointment.Id);
+        }
 
         await _localEventBus.PublishAsync(new AppointmentDocumentUploadedEto
         {
@@ -677,6 +681,28 @@ public class AppointmentDocumentsAppService : CaseEvaluationAppService, IAppoint
     /// runs -- no version row, and no document row naming a file that was never
     /// stored.</para>
     /// </summary>
+    /// <summary>
+    /// Queues the appointment's Case Tracker intake, whose payload lists the accepted documents.
+    ///
+    /// <para>A STAFF file lands Accepted and raises no accept event (that event belongs to the review
+    /// step, and its other listeners send "document accepted" mail), so this intake is the only way the
+    /// Case Tracker hears of it. Do not rely on ABP's navigation event for the document row: the
+    /// upload path disables change tracking, and with tracking on it is an option, not a contract.
+    /// The appointment-changed handler applies the publish rules and the packet settle gate, and the
+    /// content-keyed enqueue collapses a rebuild that changed nothing.</para>
+    ///
+    /// <para>Saves first: the handler's reads must see the document as just written.</para>
+    /// </summary>
+    private async Task RePushIntakeAsync(Guid appointmentId)
+    {
+        await CurrentUnitOfWork!.SaveChangesAsync();
+        var appointment = await _appointmentRepository.FindAsync(appointmentId);
+        if (appointment != null)
+        {
+            await _caseTrackerRePush.HandleEventAsync(new EntityUpdatedEventData<Appointment>(appointment));
+        }
+    }
+
     private async Task OverwriteUploadedFileAsync(
         AppointmentDocument document,
         string fileName,
