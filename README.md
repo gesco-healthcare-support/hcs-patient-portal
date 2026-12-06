@@ -176,11 +176,13 @@ For the latest narrative status read
 > AuthServer, which returns 403 `Volo.Abp.Identity:InvalidToken`.
 
 > [!NOTE]
-> The SPA is built on **Node 20** inside `angular/Dockerfile` and on **Node 22**
-> in GitHub Actions (`ci.yml` sets `NODE_VERSION: "22"`; `commitlint.yml` and
-> `security.yml` use 20). Two Node majors therefore build the same artifact, and
-> nothing declares a version for local development. The prod image serves the
-> built `dist` from nginx, so Node is a build-time dependency only.
+> The SPA is built on **Node 22** everywhere: inside `angular/Dockerfile` and in
+> GitHub Actions (`ci.yml` sets `NODE_VERSION: "22"`; `commitlint.yml`,
+> `security.yml` and `release.yml` use 22). Node 20 reached end of life on
+> 2026-04-30, and `tar` 8 needs Node 22 (see 6.5 in
+> `docs/production-hardening/06-dependencies.md`). Nothing declares a version for
+> local development. The prod image serves the built `dist` from nginx, so Node is
+> a build-time dependency only.
 
 ---
 
@@ -346,7 +348,7 @@ Full runbook (troubleshooting, rebuild individual services, seeding details):
 
 ### Path B: Local (native)
 
-Prerequisites: .NET 10 SDK, Node 20.x with Yarn, SQL Server (LocalDB or
+Prerequisites: .NET 10 SDK, Node 22.x with Yarn, SQL Server (LocalDB or
 containerised), Gitleaks on `PATH`, and the ABP Commercial artefacts above.
 
 > **Windows path constraint.** SQL Server's native `SNI.dll` fails to load
@@ -796,7 +798,7 @@ than just the fix.
 | `?__tenant=` has no effect when you expect it to select an office | Intended. The resolver chain is cleared and rebuilt with two contributors, so the office comes from the request host only. See [docs/architecture/MULTI-TENANCY.md](docs/architecture/MULTI-TENANCY.md) |
 | AuthServer or API host exits at startup with a Redis connection error | Redis is required and is not running. Both hosts connect at startup. See the note under [Tech Stack](#tech-stack): the key-ring branch is guarded on `Redis:Configuration`, which ships populated, so `"IsEnabled": false` does not skip it |
 | Email-confirmation or similar ABP token returns 403 `Volo.Abp.Identity:InvalidToken` | The AuthServer and API host are not sharing a DataProtection key ring, so the token was minted with keys the validating process does not have. Point both at the same Redis |
-| A frontend result differs between your machine and CI | Check the Node major first: the SPA builds on Node 20 in Docker and Node 22 in CI, and nothing pins one locally, so the two are not guaranteed to match. See the note under [Tech Stack](#tech-stack) |
+| A frontend result differs between your machine and CI | Check the Node major first: the SPA builds on Node 22 in Docker and in CI, but nothing pins one locally, so a machine on another major is not guaranteed to match. See the note under [Tech Stack](#tech-stack) |
 
 Local development failures in depth:
 [docs/runbooks/LOCAL-DEV.md](docs/runbooks/LOCAL-DEV.md). Docker specifics:
