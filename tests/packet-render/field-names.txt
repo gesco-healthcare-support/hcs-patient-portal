@@ -137,6 +137,10 @@ doctor	packet.doctor.fee.opt.box1
 doctor	packet.doctor.fee.opt.box2
 doctor	packet.doctor.fee.opt.doctor
 doctor	packet.doctor.fee.opt.qme
+doctor	packet.doctor.history.currently_treating
+doctor	packet.doctor.history.currently_working
+doctor	packet.doctor.history.mri_done
+doctor	packet.doctor.history.surgery
 doctor	packet.doctor.lower.ankle.jtech_rom
 doctor	packet.doctor.lower.ankle.jtech_str
 doctor	packet.doctor.lower.ankle.ortho.ant_talofib_lig.l.t
@@ -1478,6 +1482,10 @@ doctor-blank	packet.doctor.fee.patient_name
 doctor-blank	packet.doctor.fee.type
 doctor-blank	packet.doctor.hdr.exam_date
 doctor-blank	packet.doctor.hdr.patient_name
+doctor-blank	packet.doctor.history.currently_treating
+doctor-blank	packet.doctor.history.currently_working
+doctor-blank	packet.doctor.history.mri_done
+doctor-blank	packet.doctor.history.surgery
 doctor-blank	packet.doctor.lower.ankle.jtech_rom
 doctor-blank	packet.doctor.lower.ankle.jtech_str
 doctor-blank	packet.doctor.lower.ankle.ortho.ant_talofib_lig.l.t

@@ -4,8 +4,15 @@ name: PR Title
 # title becomes the commit message on main -- which is what semantic-release
 # reads when deciding version bumps.
 
+# pull_request, NOT pull_request_target (2026-12-04). GitHub now refuses pull_request_target on public
+# repositories by default: the run ends in startup_failure with no job, so this check never reports, and it is
+# REQUIRED on main, development, staging and production. Every pull request and every promotion then sits
+# BLOCKED. pull_request is also this repository's own rule (see infra.yml): pull_request_target runs with the
+# base repository's rights on code from a fork. The job reads only the event payload and checks out nothing.
+# A same-repository pull request gets the job's permissions below; a fork's token is read-only, so the action
+# could not post its commit status there, but the job's own check run still reports the verdict.
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, edited, synchronize, reopened]
 
 # Least-privilege default (phase 2 item 2.3, 2026-09-03). Scorecard

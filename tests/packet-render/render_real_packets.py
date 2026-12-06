@@ -18,7 +18,8 @@ WHAT IT CHECKS, per template the service knows (its own list, imported from app.
   - the bytes are a PDF that pikepdf, the library the image ships, opens;
   - the page count and the number of fillable boxes (widget annotations) equal the pins below;
   - the PDF's text (pdftotext, from the image's poppler-utils) shows the value literally, holds no ##token## left
-    unsubstituted, and no "&amp;" (a value escaped twice).
+    unsubstituted, and no "&amp;" (a value escaped twice);
+  - the doctor packets' Yes/No questions keep their options in order (RADIO_OPTIONS below).
 
 WHY THE VALUE IS SHORT. The packets FLOW: a longer value wraps and adds pages (measured 2026-10-15: 34 characters
 in every token took the doctor packet from 8 pages to 9, 120 characters took the patient packet from 12 to 16). A
@@ -79,8 +80,8 @@ def synthetic_signature_data_uri():
 EXPECTED = {
     "attorney-ame": {"pages": 2, "widgets": 0},
     "attorney-pqme": {"pages": 3, "widgets": 0},
-    "doctor": {"pages": 8, "widgets": 1341},
-    "doctor-blank": {"pages": 8, "widgets": 1360},
+    "doctor": {"pages": 8, "widgets": 1349},
+    "doctor-blank": {"pages": 8, "widgets": 1368},
     "patient": {"pages": 12, "widgets": 723},
     "patient-blank": {"pages": 12, "widgets": 740},
     "patient-deu": {"pages": 14, "widgets": 736},
@@ -114,6 +115,18 @@ DEU_EMPTIED = {
 }
 # The pre-selected choice: a harvested highlight that must arrive ON.
 DEU_PRESET_FIELD = "packet.patient.deu2.doctor_selected#from_list"
+
+# The Yes/No questions on doctor page 1 (2026-12-04), in the emailed packet and in the blank. WeasyPrint puts the
+# HTML values in /Opt and names each button's on-state by its POSITION (/0, /1), so the Case Tracker selects Yes with
+# /V /0. The order is therefore part of the contract: a swapped or renamed option breaks the filler, and the names
+# file above cannot see it because it lists a radio group once, by its name.
+RADIO_TEMPLATES = ("doctor", "doctor-blank")
+RADIO_OPTIONS = {
+    "packet.doctor.history.mri_done": ["Yes", "No"],
+    "packet.doctor.history.surgery": ["Yes", "No"],
+    "packet.doctor.history.currently_treating": ["Yes", "No"],
+    "packet.doctor.history.currently_working": ["Yes", "No"],
+}
 
 # The Case Tracker fills these packets BY FIELD NAME, so a name that changes or disappears breaks its filler with
 # nothing else going red. This file is the committed list, one "<template><TAB><field name>" per line, and the check
@@ -280,6 +293,34 @@ def deu_problems(name, payload):
     return problems
 
 
+def _on_state(widget):
+    states = [str(state) for state in widget.AP.N.keys() if str(state) != "/Off"] if "/AP" in widget else []
+    return states[0] if len(states) == 1 else None
+
+
+def radio_problems(name, payload):
+    """Each Yes/No group: a radio field, /Opt exactly ["Yes", "No"] in that order, buttons /0 then /1, unanswered."""
+    if name not in RADIO_TEMPLATES:
+        return []
+    with pikepdf.open(io.BytesIO(payload)) as document:
+        fields = {str(f.get("/T")): f for f in document.Root.AcroForm.Fields if f.get("/T") is not None}
+        problems = []
+        for field, want in RADIO_OPTIONS.items():
+            group = fields.get(field)
+            if group is None or not int(group.get("/Ff", 0)) & (1 << 15):
+                problems.append(f"{field} is not a radio group")
+                continue
+            options = [str(option) for option in group.get("/Opt", [])]
+            if options != want:
+                problems.append(f"{field} /Opt is {options}, want {want}")
+            states = [_on_state(kid) for kid in group.get("/Kids", [])]
+            if states != [f"/{index}" for index in range(len(want))]:
+                problems.append(f"{field} buttons are {states}, want /0 to /{len(want) - 1}")
+            if str(group.get("/V", "/Off")) != "/Off":
+                problems.append(f"{field} arrives answered")
+        return problems
+
+
 def text_problems(pdf):
     result = subprocess.run(["pdftotext", "-q", "-", "-"], input=pdf, capture_output=True, check=False)
     if result.returncode != 0:
@@ -308,7 +349,8 @@ def check(name, pinned, rendered_names):
     except pikepdf.PdfError as error:
         return f"{name}: pikepdf cannot open it: {error}", False, None
     problems = text_problems(payload) + signature_problems(name, payload) + name_problems(
-        name, payload, pinned, rendered_names) + helvetica_problems(name, payload) + deu_problems(name, payload)
+        name, payload, pinned, rendered_names) + helvetica_problems(name, payload) + deu_problems(
+        name, payload) + radio_problems(name, payload)
     want = EXPECTED.get(name)
     if want != got:
         problems.append(f"want {want}")

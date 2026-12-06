@@ -67,6 +67,13 @@ CSS = r"""
   .indent { padding-left: 16px; }
   .notes td { padding: 0; }
   .notes input[type="text"] { height: 19px; }
+  /* Vitals and the History questions side by side. Page 1 has no spare height: History below Meds
+     fits a short name, but a long patient name wraps the header and pushes History to page 2. */
+  .vh { display: table; width: 100%; table-layout: fixed; }
+  .vh-v { display: table-cell; width: 1.48in; vertical-align: top; }
+  .vh-h { display: table-cell; vertical-align: top; padding-left: 0.12in; }
+  table.hist td.yn { text-align: center; padding: 0; }
+  table.hist input[type="radio"] { margin: 0; }
 
   /* ---- page 2 (spinal) ---- */
   table.sp { width: 100%; margin: 0 0 4px; }
@@ -204,8 +211,9 @@ def page1():
   <div class="cols">
     <div class="left">
 
-      <table style="width:2.3in">
-        <colgroup><col style="width:1.25in"><col style="width:1.05in"></colgroup>
+      <div class="vh"><div class="vh-v">
+      <table>
+        <colgroup><col style="width:0.76in"><col style="width:0.72in"></colgroup>
         <tr><td class="secthead" colspan="2">Vitals</td></tr>
         <tr><td class="rowlabel">Height</td><td class="fieldcell"><input type="text" name="packet.doctor.vitals.height"></td></tr>
         <tr><td class="rowlabel">Weight</td><td class="fieldcell"><input type="text" name="packet.doctor.vitals.weight"></td></tr>
@@ -214,6 +222,24 @@ def page1():
         <tr><td class="rowlabel">Respiratory</td><td class="fieldcell"><input type="text" name="packet.doctor.vitals.respiratory"></td></tr>
         <tr><td class="rowlabel">Temperature</td><td class="fieldcell"><input type="text" name="packet.doctor.vitals.temperature"></td></tr>
       </table>
+      </div><div class="vh-h">
+      <table class="hist">
+        <colgroup><col style="width:1.38in"><col style="width:0.26in"><col style="width:0.26in"></colgroup>
+        <tr><td class="secthead">History</td><td class="colhead">Yes</td><td class="colhead">No</td></tr>
+        <tr><td class="rowlabel">MRI done for this injury?</td>
+          <td class="yn"><input type="radio" name="packet.doctor.history.mri_done" value="Yes"></td>
+          <td class="yn"><input type="radio" name="packet.doctor.history.mri_done" value="No"></td></tr>
+        <tr><td class="rowlabel">Surgery for this injury?</td>
+          <td class="yn"><input type="radio" name="packet.doctor.history.surgery" value="Yes"></td>
+          <td class="yn"><input type="radio" name="packet.doctor.history.surgery" value="No"></td></tr>
+        <tr><td class="rowlabel">Currently treating?</td>
+          <td class="yn"><input type="radio" name="packet.doctor.history.currently_treating" value="Yes"></td>
+          <td class="yn"><input type="radio" name="packet.doctor.history.currently_treating" value="No"></td></tr>
+        <tr><td class="rowlabel">Currently working?</td>
+          <td class="yn"><input type="radio" name="packet.doctor.history.currently_working" value="Yes"></td>
+          <td class="yn"><input type="radio" name="packet.doctor.history.currently_working" value="No"></td></tr>
+      </table>
+      </div></div>
 
       <table>
         <colgroup><col style="width:2.0in"><col style="width:0.5in"><col style="width:0.5in"><col style="width:0.5in"></colgroup>

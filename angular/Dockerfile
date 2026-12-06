@@ -12,7 +12,7 @@
 # Build a specific target with: `docker build --target dev .` (compose sets it).
 
 # ---- base: yarn 4 toolchain + manifests (cacheable) ----
-FROM node:20-alpine@sha256:fb4cd12c85ee03686f6af5362a0b0d56d50c58a04632e6c0fb8363f609372293 AS base
+FROM node:22-alpine@sha256:4e5e4d771c83a7427bf92fa7706b43a3bb0e0374ff2583319a4af2e46e05e694 AS base
 WORKDIR /app
 RUN corepack enable
 COPY .yarnrc.yml package.json yarn.lock ./
