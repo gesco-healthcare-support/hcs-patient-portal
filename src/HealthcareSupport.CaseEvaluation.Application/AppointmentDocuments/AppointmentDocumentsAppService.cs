@@ -659,6 +659,28 @@ public class AppointmentDocumentsAppService : CaseEvaluationAppService, IAppoint
     }
 
     /// <summary>
+    /// Queues the appointment's Case Tracker intake, whose payload lists the accepted documents.
+    ///
+    /// <para>A STAFF file lands Accepted and raises no accept event (that event belongs to the review
+    /// step, and its other listeners send "document accepted" mail), so this intake is the only way the
+    /// Case Tracker hears of it. Do not rely on ABP's navigation event for the document row: the
+    /// upload path disables change tracking, and with tracking on it is an option, not a contract.
+    /// The appointment-changed handler applies the publish rules and the packet settle gate, and the
+    /// content-keyed enqueue collapses a rebuild that changed nothing.</para>
+    ///
+    /// <para>Saves first: the handler's reads must see the document as just written.</para>
+    /// </summary>
+    private async Task RePushIntakeAsync(Guid appointmentId)
+    {
+        await CurrentUnitOfWork!.SaveChangesAsync();
+        var appointment = await _appointmentRepository.FindAsync(appointmentId);
+        if (appointment != null)
+        {
+            await _caseTrackerRePush.HandleEventAsync(new EntityUpdatedEventData<Appointment>(appointment));
+        }
+    }
+
+    /// <summary>
     /// Shared file-upload + entity-update path for package-doc and
     /// verification-code upload paths. Saves the blob, records the file it
     /// replaces, overwrites the document's file metadata, sets status
@@ -681,28 +703,6 @@ public class AppointmentDocumentsAppService : CaseEvaluationAppService, IAppoint
     /// runs -- no version row, and no document row naming a file that was never
     /// stored.</para>
     /// </summary>
-    /// <summary>
-    /// Queues the appointment's Case Tracker intake, whose payload lists the accepted documents.
-    ///
-    /// <para>A STAFF file lands Accepted and raises no accept event (that event belongs to the review
-    /// step, and its other listeners send "document accepted" mail), so this intake is the only way the
-    /// Case Tracker hears of it. Do not rely on ABP's navigation event for the document row: the
-    /// upload path disables change tracking, and with tracking on it is an option, not a contract.
-    /// The appointment-changed handler applies the publish rules and the packet settle gate, and the
-    /// content-keyed enqueue collapses a rebuild that changed nothing.</para>
-    ///
-    /// <para>Saves first: the handler's reads must see the document as just written.</para>
-    /// </summary>
-    private async Task RePushIntakeAsync(Guid appointmentId)
-    {
-        await CurrentUnitOfWork!.SaveChangesAsync();
-        var appointment = await _appointmentRepository.FindAsync(appointmentId);
-        if (appointment != null)
-        {
-            await _caseTrackerRePush.HandleEventAsync(new EntityUpdatedEventData<Appointment>(appointment));
-        }
-    }
-
     private async Task OverwriteUploadedFileAsync(
         AppointmentDocument document,
         string fileName,
