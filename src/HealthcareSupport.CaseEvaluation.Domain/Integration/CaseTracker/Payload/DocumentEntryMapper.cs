@@ -26,16 +26,23 @@ public static class DocumentEntryMapper
     public const string PendingUploadPlaceholder = AppointmentDocumentConsts.PendingUploadPlaceholder;
 
     /// <summary>
-    /// True when the row has real bytes in MinIO. A <see cref="DocumentStatus.Pending"/> row is a
-    /// queued placeholder with no object, so publishing it would hand the receiver a key that
-    /// 404s. Rejected rows ARE fetchable and are published with their status so the receiver can
-    /// decide what to show.
+    /// True when the row is an ACCEPTED upload with real bytes in MinIO. Only accepted documents
+    /// reach the Case Tracker (contract section B, "Only accepted uploads are listed"):
+    /// <list type="bullet">
+    /// <item><description>an <see cref="DocumentStatus.Uploaded"/> row is waiting for staff review;
+    /// the receiver learns of it from the document update its acceptance writes;</description></item>
+    /// <item><description>a <see cref="DocumentStatus.Rejected"/> row was already sent as a removal,
+    /// so listing it again would bring back a document the receiver was told to drop;</description></item>
+    /// <item><description>a <see cref="DocumentStatus.Pending"/> row is a queued placeholder with no
+    /// object, so publishing it would hand the receiver a key that 404s.</description></item>
+    /// </list>
+    /// The blob checks stay as belt-and-braces for an accepted row without a stored file.
     /// </summary>
     public static bool IsFetchable(AppointmentDocument document)
     {
         ArgumentNullException.ThrowIfNull(document);
 
-        return document.Status != DocumentStatus.Pending
+        return document.Status == DocumentStatus.Accepted
             && !string.IsNullOrWhiteSpace(document.BlobName)
             && !string.Equals(document.BlobName, PendingUploadPlaceholder, StringComparison.Ordinal);
     }

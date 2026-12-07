@@ -12,13 +12,14 @@ using Volo.Abp.Domain.Repositories;
 namespace HealthcareSupport.CaseEvaluation.Integration.CaseTracker;
 
 /// <summary>
-/// Builds the document list: the union of uploaded documents and generated packets for one
-/// appointment, restricted to rows that actually have bytes in MinIO.
+/// Builds the document list: the union of ACCEPTED uploaded documents and generated packets for
+/// one appointment, restricted to rows that actually have bytes in MinIO.
 ///
-/// <para>Omitting the non-fetchable rows is the point. A required document is queued at booking
-/// time as a <c>Pending</c> placeholder with no object, and packets exist as rows while they are
-/// still rendering -- publishing either would hand the receiver an object key that 404s. They
-/// reappear through the document-update feed (Part 2) once they become fetchable.</para>
+/// <para>Omitting the other rows is the point. A required document is queued at booking time as a
+/// <c>Pending</c> placeholder with no object, and packets exist as rows while they are still
+/// rendering -- publishing either would hand the receiver an object key that 404s. An upload that
+/// staff have not reviewed, or have rejected, is not the receiver's to see (contract section B).
+/// They reappear through the document-update feed (Part 2) once they are accepted or generated.</para>
 /// </summary>
 public class DocumentListResolver : IDocumentListResolver, ITransientDependency
 {

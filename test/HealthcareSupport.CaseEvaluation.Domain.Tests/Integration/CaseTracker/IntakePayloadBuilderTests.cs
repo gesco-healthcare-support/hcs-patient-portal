@@ -19,13 +19,16 @@ using HealthcareSupport.CaseEvaluation.Doctors;
 using HealthcareSupport.CaseEvaluation.Enums;
 using HealthcareSupport.CaseEvaluation.Locations;
 using HealthcareSupport.CaseEvaluation.Patients;
+using HealthcareSupport.CaseEvaluation.Settings;
 using HealthcareSupport.CaseEvaluation.States;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Shouldly;
 using Volo.Abp.Domain.Repositories;
 using Volo.Abp.Guids;
 using Volo.Abp.MultiTenancy;
+using Volo.Abp.Settings;
 using Xunit;
 
 namespace HealthcareSupport.CaseEvaluation.Integration.CaseTracker;
@@ -459,6 +462,65 @@ public class IntakePayloadBuilderTests
         documents.ShouldContain(d => d.Id == generated.Id);
         documents.ShouldNotContain(d => d.Id == queued.Id);
         documents.ShouldNotContain(d => d.Id == generating.Id);
+    }
+
+    [Fact]
+    public async Task BuildAsync_ListsOnlyTheAcceptedUpload_NotTheUnreviewedOrTheRejectedOne()
+    {
+        // Contract section B: the Case Tracker never receives an upload staff have not reviewed. A
+        // rejected one was already sent as a removal, so it must not come back in a later intake.
+        var builder = Build(
+            NewAppointment(AppointmentId, "A00065"),
+            documents: ThreeUploadsInEachReviewState(out var accepted));
+
+        var documents = (await builder.BuildAsync(AppointmentId)).Data.Documents;
+
+        documents.Select(d => d.Id).ShouldBe(new[] { accepted.Id });
+        documents.Single().Status.ShouldBe("Accepted");
+    }
+
+    [Fact]
+    public async Task TheReconcileRead_ServesTheSameAcceptedOnlyList_AsTheIntake()
+    {
+        // The reconcile GET is answered from the same builder, so a case refreshed on open cannot
+        // see an unreviewed upload either. Built over the REAL builder, not a substitute.
+        var builder = Build(
+            NewAppointment(AppointmentId, "A00065"),
+            documents: ThreeUploadsInEachReviewState(out var accepted));
+        var settings = Substitute.For<ISettingProvider>();
+        settings.GetOrNullAsync(CaseEvaluationSettings.IntegrationPolicy.CaseTrackerPushEnabled)
+            .Returns(Task.FromResult<string?>("true"));
+        var reconcile = new CaseTrackerReconcileService(
+            builder, settings, new SwitchableTenant(null).Tenant, NullLogger<CaseTrackerReconcileService>.Instance);
+
+        var served = await reconcile.GetAsync(TenantId, AppointmentId);
+
+        served.ShouldNotBeNull();
+        served.Data.Documents.Select(d => d.Id).ShouldBe(new[] { accepted.Id });
+        served.Data.Documents.Select(d => d.Id)
+            .ShouldBe((await builder.BuildAsync(AppointmentId)).Data.Documents.Select(d => d.Id));
+    }
+
+    /// <summary>
+    /// One upload in each state a party upload passes through, all with a real object behind them,
+    /// so only the status can keep two of them out.
+    /// </summary>
+    private static List<AppointmentDocument> ThreeUploadsInEachReviewState(out AppointmentDocument accepted)
+    {
+        AppointmentDocument Upload(string name, DocumentStatus status) =>
+            new(
+                Guid.NewGuid(), TenantId, AppointmentId, name, $"{name}.pdf",
+                blobName: $"tenantseg/apptseg/{Guid.NewGuid():N}",
+                contentType: "application/pdf", fileSize: 2048, uploadedByUserId: Guid.NewGuid())
+            { Status = status };
+
+        accepted = Upload("TEST-accepted", DocumentStatus.Accepted);
+        return new List<AppointmentDocument>
+        {
+            Upload("TEST-unreviewed", DocumentStatus.Uploaded),
+            accepted,
+            Upload("TEST-rejected", DocumentStatus.Rejected),
+        };
     }
 
     [Fact]

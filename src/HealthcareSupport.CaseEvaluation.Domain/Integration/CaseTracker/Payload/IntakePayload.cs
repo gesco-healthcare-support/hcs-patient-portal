@@ -361,7 +361,7 @@ public class IntakeDocumentEntry
     /// <summary>Null for packets -- the portal does not store a packet size.</summary>
     public long? FileSize { get; set; }
 
-    /// <summary>Document: Uploaded/Accepted/Rejected. Packet: Generated.</summary>
+    /// <summary>Document: always Accepted (only accepted uploads are listed). Packet: Generated.</summary>
     public string Status { get; set; } = string.Empty;
 
     /// <summary>Fully-qualified within <see cref="IntakeStorageSection.Bucket"/>. Opaque -- use verbatim.</summary>
