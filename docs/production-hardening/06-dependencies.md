@@ -209,6 +209,28 @@ The global entries stop each one sliding back. `ws` was already a global entry a
 `glob` 7.2.3 (karma, rimraf 3) is in a broad `glob` advisory with no 7.x fix. karma needs glob 7, so it
 stays until karma moves.
 
+### 6.6 cross-spawn for semantic-release, minimatch 11.0.10 (2026-12-06)
+
+**`cross-spawn` in the semantic-release lock CAN be overridden.** Unlike the bundled `tar`, `glob` and
+`minimatch` above, `cross-spawn` there is a top-level package, not part of npm's bundle. So
+`"overrides": { "cross-spawn": "^7.1.2" }` in `.github/tools/semantic-release/package.json` reaches it.
+
+- That clears 1 critical and 2 high Windows command-injection advisories.
+- The lock was regenerated with npm 11.21.3 `--package-lock-only`. Only `cross-spawn` moved (7.0.6 to 7.1.2),
+  and the integrity hashes `release.yml` relies on are intact.
+- `release.yml`'s own `npm ci --ignore-scripts` on Node 22 installs it, and semantic-release runs.
+- **Why an override:** 7.0.6 already satisfies both dependents' ranges (`execa` `^7.0.6`, and `env-ci`'s own
+  `execa` `^7.0.3`), so a lock refresh would never move it. Remove the override once those ranges require 7.1.
+
+**`minimatch` 11.0.10** (a low advisory) in both `angular/yarn.lock` and the AuthServer's `yarn.lock`:
+
+- angular: the descriptor-scoped pin `"minimatch@npm:^11.0.5"` moves from 11.0.9 to 11.0.10 in the same
+  position, because Yarn 4 resolutions are first-match-wins;
+- AuthServer: its range `>=11.0.1 <12` already allowed it, so only the lock entry moves.
+
+**Still not fixable:** npm's bundled `tar`, `glob` and `minimatch` in the semantic-release lock, and karma's
+`glob` 7.2.3, as in 6.5.
+
 ---
 ---
 

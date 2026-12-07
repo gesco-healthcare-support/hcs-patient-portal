@@ -4,5 +4,8 @@
   "description": "Pinned install of semantic-release for release.yml; the lockfile carries the integrity hashes.",
   "dependencies": {
     "semantic-release": "25.0.9"
+  },
+  "overrides": {
+    "cross-spawn": "^7.1.2"
   }
 }

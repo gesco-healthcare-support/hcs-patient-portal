@@ -74,8 +74,10 @@ public class DocumentAcceptedHandler :
                 eventData.AppointmentDocumentId, appointment.TenantId);
             if (entry == null)
             {
+                // The event fires after the status is Accepted, so this means the row has no stored
+                // object, or it was rejected again before this handler ran.
                 _logger.LogWarning(
-                    "DocumentAcceptedHandler: document {DocumentId} has no stored object; nothing published.",
+                    "DocumentAcceptedHandler: document {DocumentId} has no stored object or is no longer accepted; nothing published.",
                     eventData.AppointmentDocumentId);
                 return;
             }
