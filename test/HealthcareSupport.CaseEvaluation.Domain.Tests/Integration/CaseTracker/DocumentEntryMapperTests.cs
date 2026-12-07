@@ -71,11 +71,15 @@ public class DocumentEntryMapperTests
         DocumentEntryMapper.IsFetchable(doc).ShouldBeFalse();
     }
 
-    [Fact]
-    public void RejectedDocument_IsStillFetchable()
+    [Theory]
+    [InlineData(DocumentStatus.Uploaded)]
+    [InlineData(DocumentStatus.Rejected)]
+    public void ADocumentWithRealBytesButNotAccepted_IsNotFetchable(DocumentStatus status)
     {
-        // A rejected document has real bytes; the receiver is told the status and decides.
-        DocumentEntryMapper.IsFetchable(NewDocument(status: DocumentStatus.Rejected)).ShouldBeTrue();
+        // Both have a real object in MinIO; the status alone keeps them out. An unreviewed upload is
+        // not the receiver's to see, and a rejected one was already sent as a removal (contract section B).
+        // Positive control: AcceptedDocument_WithARealBlob_IsFetchable, the same row as Accepted.
+        DocumentEntryMapper.IsFetchable(NewDocument(status: status)).ShouldBeFalse();
     }
 
     [Theory]
