@@ -249,8 +249,15 @@ server (fixed in 8.3.7).
 - **Remove the resolution** once Angular ships a `beasties` on `css-select` 7, and re-check it if `inlineCritical`
   is ever turned on.
 
+**semver** moves to 7.8.6 and 6.3.2 (a medium ReDoS advisory in range parsing, published 2026-12-15).
+
+- `@angular/build` and `@angular/cli` pin `semver` 7.7.2 exactly, so a descriptor-scoped resolution
+  `"semver@npm:7.7.2": "7.8.6"` moves that copy.
+- `yarn up -R semver` moves the ranged copies (`^7.x` to 7.8.6, `^6.3.x` to 6.3.2). Nothing else in the lock moved.
+- It is build and lint tooling only. Remove the resolution once Angular's own packages require 7.8.6 or later.
+
 **Proof, both built at ONE path** (the absolute path changes chunk names; see 6.5): the production `dist` of main and
-of this change are byte-identical, 327 of 327 files, for vite alone and for vite plus css-what.
+of this change are byte-identical, 327 of 327 files: for vite alone, with css-what, and with semver.
 
 ---
 ---
