@@ -231,6 +231,34 @@ stays until karma moves.
 **Still not fixable:** npm's bundled `tar`, `glob` and `minimatch` in the semantic-release lock, and karma's
 `glob` 7.2.3, as in 6.5.
 
+### 6.7 vite 8.3.8 and css-what 8.1.0 (2026-12-17)
+
+**vite** moves from 8.3.4 to 8.3.8, which fixes a critical remote-code-execution advisory on a network-exposed dev
+server (fixed in 8.3.7).
+
+- The resolution is `~8.3.8`, not `^`. That keeps vite on its 8.3 line, and away from 8.4 releases still inside the
+  3-day publish-age gate.
+- vite brings a newer `rolldown`, `@oxc-project/types` and `postcss`.
+
+**css-what** is forced from 7.0.0 to 8.1.0 by a descriptor-scoped resolution, `"css-what@npm:^7.0.0": "8.1.0"`
+(a medium CSS-injection advisory).
+
+- Its only consumer is `beasties` 0.3.5 (through `css-select` 6, which asks for `^7`).
+- `beasties` is Angular's critical-CSS inliner, and our production build turns that off (`inlineCritical: false` in
+  `angular.json`), so the code never runs.
+- **Remove the resolution** once Angular ships a `beasties` on `css-select` 7, and re-check it if `inlineCritical`
+  is ever turned on.
+
+**semver** moves to 7.8.6 and 6.3.2 (a medium ReDoS advisory in range parsing, published 2026-12-15).
+
+- `@angular/build` and `@angular/cli` pin `semver` 7.7.2 exactly, so a descriptor-scoped resolution
+  `"semver@npm:7.7.2": "7.8.6"` moves that copy.
+- `yarn up -R semver` moves the ranged copies (`^7.x` to 7.8.6, `^6.3.x` to 6.3.2). Nothing else in the lock moved.
+- It is build and lint tooling only. Remove the resolution once Angular's own packages require 7.8.6 or later.
+
+**Proof, both built at ONE path** (the absolute path changes chunk names; see 6.5): the production `dist` of main and
+of this change are byte-identical, 327 of 327 files: for vite alone, with css-what, and with semver.
+
 ---
 ---
 
