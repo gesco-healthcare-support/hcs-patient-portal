@@ -53,6 +53,13 @@
   <ItemGroup>
     <PackageReference Include="Volo.Abp.OpenIddict.Pro.Domain" Version="10.0.2" />
     <PackageReference Include="Volo.Abp.Identity.Pro.Domain" Version="10.0.2" />
+    <!-- 2026-12-17: ABP 10.0.2's identity modules bring Microsoft.Extensions.Identity.Core 10.0.0, which
+         CVE-2026-133289 (high) and CVE-2026-136581 (medium), both ASP.NET Core denial of service, cover
+         up to 10.0.15. NuGetAudit then failed every restore. Pinned HERE, not in Directory.Build.props:
+         every project that resolves the package does so through Domain, so this one reference lifts
+         them all, and no project that never used it gains it. The web hosts take it from the shared
+         framework instead (pruned from their locks), which the 10.0.16 runtime image fixes. -->
+    <PackageReference Include="Microsoft.Extensions.Identity.Core" Version="10.0.16" />
     <PackageReference Include="Volo.Abp.Commercial.SuiteTemplates" Version="10.0.2" />
     <PackageReference Include="Volo.Abp.LanguageManagement.Domain" Version="10.0.2" />
     <PackageReference Include="Volo.FileManagement.Domain" Version="10.0.2" />
