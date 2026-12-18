@@ -210,6 +210,14 @@ internal static class EmailSubjects
     public const string CaseTrackerMissingIntakes =
         "Case Tracker: ##MissingIntakeCount## appointment(s) with no intake row";
 
+    /// <summary>2026-12-17. Says the file needs sending again; the body says why and what to do.</summary>
+    public const string DocumentUploadProblem =
+        "Appointment Portal - ##AppointmentRequestConfirmationNumber## - An uploaded file needs to be sent again";
+
+    /// <summary>2026-12-17. Technical: the count and the office are the headline.</summary>
+    public const string DocumentScanStuck =
+        "Virus check: ##WaitingCount## upload(s) waiting over an hour (##OfficeName##)";
+
     /// <summary>
     /// Group F (2026-06-09) -- the single consolidated reminder subject. The
     /// body carries the due-date nudge plus any outstanding documents, so the
@@ -451,6 +459,8 @@ internal static class EmailSubjects
             [NotificationTemplateConsts.Codes.CaseTrackerPushFailed] = CaseTrackerPushFailed,
             [NotificationTemplateConsts.Codes.CaseTrackerPushRetrying] = CaseTrackerPushRetrying,
             [NotificationTemplateConsts.Codes.CaseTrackerFeedAlert] = CaseTrackerFeedAlert,
+            [NotificationTemplateConsts.Codes.DocumentUploadProblem] = DocumentUploadProblem,
+            [NotificationTemplateConsts.Codes.DocumentScanStuck] = DocumentScanStuck,
             [NotificationTemplateConsts.Codes.CaseTrackerMissingIntakes] = CaseTrackerMissingIntakes,
             [NotificationTemplateConsts.Codes.AppointmentDueDateReminder] = AppointmentDueDateReminder,
 

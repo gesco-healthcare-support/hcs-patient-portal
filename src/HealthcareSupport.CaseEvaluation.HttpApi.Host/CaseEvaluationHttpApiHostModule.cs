@@ -89,7 +89,7 @@ public class CaseEvaluationHttpApiHostModule : AbpModule
         // T12 (2026-07-09): fail fast if required prod secrets/config are missing or placeholders.
         Hosting.HostingConfigValidator.ValidateOrThrow(
             configuration, hostingEnvironment.IsDevelopment(), requireSigningCertificate: false,
-            requireUploadScanner: true);
+            requireUploadScanner: true, requireUploadStaging: true);
 
         // B12: the admin-password store, and the startup gate that refuses a host configuring
         // neither or both. Registered in both this process and the other one that can create a
@@ -1820,6 +1820,21 @@ public class CaseEvaluationHttpApiHostModule : AbpModule
             HealthcareSupport.CaseEvaluation.Integration.CaseTracker.Jobs.CaseTrackerMissingIntakeReportJob.RecurringJobId,
             j => j.ExecuteAsync(),
             HealthcareSupport.CaseEvaluation.Integration.CaseTracker.Jobs.CaseTrackerMissingIntakeReportJob.CronExpression,
+            options);
+
+        // 2026-12-17 (large uploads): every minute, hand every waiting virus check to a worker again (the
+        // retry for a busy slot or a scanner that was down) and alert on uploads waiting over an hour; daily,
+        // purge old quarantined files and orphaned held files. Both run here, in the api, because only the
+        // api mounts the uploadstaging volume; the AuthServer runs no jobs (IsJobExecutionEnabled = false).
+        global::Hangfire.RecurringJob.AddOrUpdate<HealthcareSupport.CaseEvaluation.AppointmentDocuments.Jobs.DocumentScanSweepJob>(
+            HealthcareSupport.CaseEvaluation.AppointmentDocuments.Jobs.DocumentScanSweepJob.RecurringJobId,
+            j => j.ExecuteAsync(),
+            HealthcareSupport.CaseEvaluation.AppointmentDocuments.Jobs.DocumentScanSweepJob.CronExpression,
+            options);
+        global::Hangfire.RecurringJob.AddOrUpdate<HealthcareSupport.CaseEvaluation.AppointmentDocuments.Jobs.UploadStagingHousekeepingJob>(
+            HealthcareSupport.CaseEvaluation.AppointmentDocuments.Jobs.UploadStagingHousekeepingJob.RecurringJobId,
+            j => j.ExecuteAsync(),
+            HealthcareSupport.CaseEvaluation.AppointmentDocuments.Jobs.UploadStagingHousekeepingJob.CronExpression,
             options);
     }
 

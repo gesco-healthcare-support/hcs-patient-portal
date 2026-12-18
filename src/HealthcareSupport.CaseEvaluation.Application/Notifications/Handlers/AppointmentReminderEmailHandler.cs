@@ -214,10 +214,11 @@ public class AppointmentReminderEmailHandler :
         }
 
         var documentQueryable = await _documentRepository.GetQueryableAsync();
-        var hasJdf = documentQueryable.Any(d =>
-            d.AppointmentId == appointmentId &&
-            d.IsJointDeclaration &&
-            d.Status != DocumentStatus.Rejected);
+        // 2026-12-17: one rule with the overdue job and the strike-list gate (DocumentOnFile): a
+        // rejected, blocked or lost form is not on file, so the reminder still goes out.
+        var hasJdf = documentQueryable
+            .Where(DocumentOnFile.Predicate)
+            .Any(d => d.AppointmentId == appointmentId && d.IsJointDeclaration);
         return !hasJdf;
     }
 

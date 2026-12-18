@@ -129,10 +129,35 @@ internal static class DocumentUploadGate
     public static void EnsureRejected(AppointmentDocument document)
     {
         ArgumentNullException.ThrowIfNull(document);
-        if (document.Status != DocumentStatus.Rejected)
+        // 2026-12-17: a file the virus check blocked, or lost before checking, is replaced the same
+        // way: the uploader sends a clean copy onto the same row.
+        if (document.Status != DocumentStatus.Rejected
+            && document.Status != DocumentStatus.Quarantined
+            && document.Status != DocumentStatus.UploadLost)
         {
             throw new BusinessException(
                 CaseEvaluationDomainErrorCodes.DocumentReplaceRequiresRejected);
+        }
+    }
+
+    /// <summary>
+    /// 2026-12-17 (large uploads) -- a document's file can be downloaded, accepted or rejected only
+    /// once its background virus check is clean. Refuses a file still being checked, one the check
+    /// blocked, and one lost before checking, each with its own plain message.
+    /// </summary>
+    public static void EnsureFileChecked(AppointmentDocument document)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        var code = document.Status switch
+        {
+            DocumentStatus.Scanning => CaseEvaluationDomainErrorCodes.DocumentStillBeingChecked,
+            DocumentStatus.Quarantined => CaseEvaluationDomainErrorCodes.DocumentBlockedByVirusCheck,
+            DocumentStatus.UploadLost => CaseEvaluationDomainErrorCodes.DocumentUploadLost,
+            _ => null,
+        };
+        if (code != null)
+        {
+            throw new BusinessException(code);
         }
     }
 

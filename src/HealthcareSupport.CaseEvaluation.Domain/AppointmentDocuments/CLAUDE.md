@@ -10,6 +10,12 @@ Two aggregate roots, two managers. Blobs for both live in containers declared in
 | `AppointmentDocument.cs` | Uploaded-file aggregate; `CreateQueued()` static factory |
 | `AppointmentDocumentManager.cs` | Upload guard (`CreateAsync`) + queued-row factory (`CreateQueuedAsync`) + replaced-file record (`RecordReplacedFileAsync`) |
 | `AppointmentDocumentVersion.cs` | Append-only record of a file an upload replaced; the only place its storage key and metadata survive |
+| `AppointmentDocumentScan.cs` | One queued background virus check of an uploaded file: the new file's details until it comes back clean (2026-12-17) |
+| `DocumentScanQueue.cs` | Request side: holds the file, records the check, sets the document `Scanning`, enqueues on commit, supersedes an older waiting check |
+| `DocumentScanProcessor.cs` | Background side: scans, then Clean (store, apply, notify, CT re-push), Quarantined or UploadLost. Declares `DocumentScanOutcome` |
+| `Jobs/ScanUploadedDocumentJob.cs` | Runs one check; no unit of work of its own (the processor opens short ones around the scan) |
+| `Jobs/DocumentScanSweepJob.cs` | Every minute: hands waiting checks to a worker again; one alert per upload waiting over an hour |
+| `Jobs/UploadStagingHousekeepingJob.cs` | Daily: purges quarantined files after 14 days and orphaned held files |
 | `AppointmentPacket.cs` | Generated-PDF aggregate; one row per (TenantId, AppointmentId, Kind) |
 | `AppointmentPacketManager.cs` | `EnsureGeneratingAsync` / `MarkGeneratedAsync` / `MarkFailedAsync` / `ReplaceGeneratedFileAsync` |
 | `AppointmentPacketVersion.cs` | Append-only record of a packet file a re-render replaced; the packet counterpart of `AppointmentDocumentVersion` |
@@ -67,11 +73,16 @@ writes an `AppointmentDocumentVersion` holding the old storage key and metadata 
 rejection reason the re-upload clears). Without that row the kept object is an orphan nobody can
 find. A queued row's placeholder is not a file and is never recorded.
 
-Order in the upload path is load-bearing: store the new file, THEN record the old one, THEN
-reassign. The upload scanner refuses inside the store, so a refused file leaves no record and no row
-naming a file that was never stored. The record joins the same unit of work, so a failed commit
-rolls it back and the compensating delete removes only the new file. Do not reintroduce a delete of
-the replaced blob: it used to run before the commit, and a failed commit then lost both files.
+Since 2026-12-17 this all happens when the background virus check is clean
+(`DocumentScanProcessor`), in that order and one unit of work: store the new file, THEN record the
+old one, THEN reassign. A blocked or lost replacement therefore leaves no record and no row naming a
+file that was never stored; the row keeps its previous file. Do not reintroduce a delete of the
+replaced blob: it used to run before the commit, and a failed commit then lost both files.
+
+The version must record the replaced file AS IT WAS, but the row shows a check status from the upload on.
+So the queue saves that file's own status on the check (`AppointmentDocumentScan.ReplacedFileStatus`) and
+the processor puts it back just for the version record. It is null when the row names no stored file (a
+placeholder, or a first upload that never passed its check), and then no version is written.
 
 ### Replacing a rejected document (2026-10-14)
 
@@ -79,11 +90,47 @@ the replaced blob: it used to run before the commit, and a failed commit then lo
 (`POST api/app/appointments/{aid}/documents/{id}/replace`). It replaces the file IN PLACE, as OLD
 did (parity-v2 E6), for any kind of row (ad-hoc, package, joint declaration), so the row keeps its
 `SourceDocumentId` and a replaced required document counts once accepted. It goes through the same
-`OverwriteUploadedFileAsync` (version row, scanner in the store), the read guard and the status gate.
-`DocumentUploadGate.EnsureRejected` keeps it to Rejected rows; `EnsurePackageRow` now keeps the
+`OverwriteUploadedFileAsync` (held for the virus check; version row at clean time), the read guard and
+the status gate. `DocumentUploadGate.EnsureRejected` keeps it to Rejected rows (and, since 2026-12-17,
+rows the check blocked or lost); `EnsurePackageRow` now keeps the
 package path to package rows. The status gate also admits InfoRequested, because a staff send-back
 can flag "documents" to ask for exactly this. Before this, the UI's only fix was a NEW upload: no
 version row, the rejected row stayed Rejected, and the requirement stayed outstanding.
+
+### Uploads are virus-checked in the background (2026-12-17)
+
+The upload request never talks to the scanner. Instead:
+
+- `DocumentScanQueue` writes the file to the staging store (not MinIO).
+- It records an `AppointmentDocumentScan` and sets the document `Scanning`.
+- `ScanUploadedDocumentJob` runs after the commit.
+
+Outcomes:
+
+- **Clean:**
+  - the file goes into MinIO under the check's key;
+  - a replacement's previous file is recorded as a version (it is never deleted);
+  - the document becomes Accepted (staff) or Uploaded, as before.
+  - **Only then** are `AppointmentDocumentUploadedEto` and the Case Tracker re-push sent.
+- **Virus, or too complex to check:** the document becomes `Quarantined`.
+- **Held file gone:** the document becomes `UploadLost`. This is decided only when the held-files folder itself can
+  be read; an unreadable folder is our problem, so the check stays queued instead.
+
+In both of those cases the uploader and the office are emailed what happened and what to do.
+
+Rules:
+
+- **None of `Scanning`, `Quarantined` or `UploadLost` can be downloaded, accepted or rejected**
+  (`DocumentUploadGate.EnsureFileChecked`).
+- The Case Tracker only ever sees `Accepted`.
+- A replacement leaves the row's file fields alone until clean, so a blocked replacement never points the row at an
+  unstored file.
+- At most two checks run at once (named distributed-lock slots), one check never runs twice at the same moment, and
+  the every-minute sweep is the retry.
+- A document deleted after its clean file was stored leaves the object in storage under its own key, as every
+  delete does (documents are kept seven years).
+- "On file" for the Panel QME strike list and the AME joint declaration is ONE rule, `DocumentOnFile`: a file
+  still being checked counts; a rejected, blocked or lost one does not.
 
 ### Document-type + required-document tracking (PR2/PR3)
 

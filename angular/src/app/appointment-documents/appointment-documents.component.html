@@ -171,9 +171,14 @@
                   {{ doc.rejectionReason }}
                 </div>
               }
+              <!-- 2026-12-17: the background virus check (waiting, blocked or lost) says what happens next. -->
+              @if (scanStatusNote(doc.status); as note) {
+                <div class="doc-scan-note small text-muted">{{ note }}</div>
+              }
             </div>
-            <!-- 2026-10-14: replaces the rejected file in place (kept on record server-side). -->
-            @if (canUpload && doc.status === DocumentStatus.Rejected) {
+            <!-- 2026-10-14: replaces the rejected file in place (kept on record server-side).
+                 2026-12-17: also a file the virus check blocked or lost. -->
+            @if (canUpload && canBeReplaced(doc.status)) {
               <button
                 type="button"
                 class="btn btn-outline-primary btn-sm replace-btn"
@@ -184,8 +189,9 @@
                 {{ replacingDoc?.id === doc.id ? 'Uploading...' : 'Upload replacement' }}
               </button>
             }
-            <!-- 2026-10-14: a requested document still awaiting its file has nothing to download. -->
-            @if (doc.status !== DocumentStatus.Pending) {
+            <!-- 2026-10-14: a requested document still awaiting its file has nothing to download.
+                 2026-12-17: nor has one still being checked, blocked or lost. -->
+            @if (doc.status !== DocumentStatus.Pending && !isNotCleared(doc.status)) {
               <button
                 type="button"
                 class="btn btn-outline-primary btn-sm download-btn"
@@ -195,7 +201,9 @@
                 <i class="fa fa-download"></i>
               </button>
             }
-            @if (canApprove && doc.status !== DocumentStatus.Accepted) {
+            @if (
+              canApprove && doc.status !== DocumentStatus.Accepted && !isNotCleared(doc.status)
+            ) {
               <button
                 type="button"
                 class="btn btn-outline-success btn-sm"
@@ -205,7 +213,9 @@
                 <i class="fa fa-check"></i>
               </button>
             }
-            @if (canApprove && doc.status !== DocumentStatus.Rejected) {
+            @if (
+              canApprove && doc.status !== DocumentStatus.Rejected && !isNotCleared(doc.status)
+            ) {
               <button
                 type="button"
                 class="btn btn-outline-warning btn-sm"

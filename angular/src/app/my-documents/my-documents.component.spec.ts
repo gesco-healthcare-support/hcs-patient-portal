@@ -215,4 +215,22 @@ describe('MyDocumentsComponent', () => {
     const badges = Array.from(el.querySelectorAll('.md__badge')).map((b) => b.textContent?.trim());
     expect(badges).toEqual(['Pending review', 'Pending review']);
   });
+
+  // 2026-12-17: the background virus check. A file still being checked, blocked or lost has
+  // nothing to download, so the row shows its state and no download button.
+  it('labels files in the virus check and offers no download for them', () => {
+    docs.getList.and.returnValue(
+      of([
+        doc('d1', 'One', DocumentStatus.Scanning),
+        doc('d2', 'Two', DocumentStatus.Quarantined),
+        doc('d3', 'Three', DocumentStatus.UploadLost),
+        doc('d4', 'Four', DocumentStatus.Accepted),
+      ]),
+    );
+    const el = create([apptRow('a1', 'C1')]);
+    click(heads(el)[0]);
+    const badges = Array.from(el.querySelectorAll('.md__badge')).map((b) => b.textContent?.trim());
+    expect(badges).toEqual(['Checking for viruses', 'Blocked', 'Upload lost', 'Accepted']);
+    expect(el.querySelectorAll('.md__dl').length).toBe(1);
+  });
 });

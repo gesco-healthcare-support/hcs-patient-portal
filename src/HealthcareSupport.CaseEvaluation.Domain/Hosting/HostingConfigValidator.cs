@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using HealthcareSupport.CaseEvaluation.Uploads;
 using Microsoft.Extensions.Configuration;
 using Volo.Abp;
 
@@ -32,11 +33,48 @@ public static class HostingConfigValidator
         IConfiguration configuration,
         bool isDevelopment,
         bool requireSigningCertificate,
-        bool requireUploadScanner = false)
+        bool requireUploadScanner = false,
+        bool requireUploadStaging = false)
+    {
+        ValidateOrThrow(
+            configuration,
+            isDevelopment,
+            requireSigningCertificate,
+            requireUploadScanner,
+            requireUploadStaging,
+            UploadStagingStartupCheck.ReadMountInfo,
+            UploadStagingStartupCheck.CanWrite);
+    }
+
+    /// <summary>
+    /// The same validation with the mount table and the write probe supplied by the caller, so tests
+    /// can drive the staging check without a Linux mount (2026-12-17). Set
+    /// <paramref name="requireUploadStaging"/> for the API only: it holds uploads in
+    /// <c>UploadStaging:RootPath</c> until their background virus check, and that path must be the
+    /// mounted <c>uploadstaging</c> volume.
+    /// </summary>
+    internal static void ValidateOrThrow(
+        IConfiguration configuration,
+        bool isDevelopment,
+        bool requireSigningCertificate,
+        bool requireUploadScanner,
+        bool requireUploadStaging,
+        Func<string?> readMountInfo,
+        Func<string, bool> canWrite)
     {
         if (isDevelopment)
         {
             return;
+        }
+
+        if (requireUploadStaging)
+        {
+            var problem = UploadStagingStartupCheck.FindProblem(
+                configuration[UploadStagingOptions.RootPathKey], readMountInfo(), canWrite);
+            if (problem != null)
+            {
+                throw new AbpException("Upload staging is not ready: " + problem);
+            }
         }
 
         // (key, predicate) pairs filtered via LINQ so the "any invalid?" check below reads over a

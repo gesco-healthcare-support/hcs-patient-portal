@@ -49,6 +49,16 @@ public class ScanningMinioBlobProvider : MinioBlobProvider
 
     public override async Task SaveAsync(BlobProviderSaveArgs args)
     {
+        // 2026-12-17: a file the background virus check has just scanned clean arrives wrapped in
+        // the internal PreScannedStream, which only this assembly can create (DocumentScanProcessor).
+        // Scanning it again would double the scan of a large file for no gain. Every other stream,
+        // whoever sends it, is still scanned below.
+        if (args.BlobStream is PreScannedStream)
+        {
+            await SaveToStorageAsync(args);
+            return;
+        }
+
         var seekable = await EnsureSeekableAsync(args);
         var start = seekable.BlobStream.Position;
 
