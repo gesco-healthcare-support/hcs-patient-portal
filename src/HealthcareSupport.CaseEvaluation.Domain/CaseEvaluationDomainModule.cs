@@ -198,6 +198,8 @@ public class CaseEvaluationDomainModule : AbpModule
 
         // B11: where clamd listens. No default host on purpose -- unset, every scan fails closed.
         Configure<ClamdOptions>(configuration.GetSection(ClamdOptions.SectionName));
+        // 2026-12-17: where held uploads wait for their background virus check (the api's uploadstaging volume).
+        Configure<UploadStagingOptions>(configuration.GetSection(UploadStagingOptions.SectionName));
 
         Configure<AbpBlobStoringOptions>(options =>
         {

@@ -185,7 +185,18 @@ public class CaseEvaluationExceptionStatusCodeMappingsTests
         options.ErrorCodeToHttpStatusCodeMappings[
             CaseEvaluationDomainErrorCodes.UploadScanUnavailable
         ].ShouldBe(HttpStatusCode.ServiceUnavailable);
-        options.ErrorCodeToHttpStatusCodeMappings.Count.ShouldBe(2);
+        // 2026-12-17: a document still in, blocked by, or lost before its background virus check is a 409:
+        // the request is fine, the document's state does not allow it.
+        options.ErrorCodeToHttpStatusCodeMappings[
+            CaseEvaluationDomainErrorCodes.DocumentStillBeingChecked
+        ].ShouldBe(HttpStatusCode.Conflict);
+        options.ErrorCodeToHttpStatusCodeMappings[
+            CaseEvaluationDomainErrorCodes.DocumentBlockedByVirusCheck
+        ].ShouldBe(HttpStatusCode.Conflict);
+        options.ErrorCodeToHttpStatusCodeMappings[
+            CaseEvaluationDomainErrorCodes.DocumentUploadLost
+        ].ShouldBe(HttpStatusCode.Conflict);
+        options.ErrorCodeToHttpStatusCodeMappings.Count.ShouldBe(5);
     }
 
     /// <summary>

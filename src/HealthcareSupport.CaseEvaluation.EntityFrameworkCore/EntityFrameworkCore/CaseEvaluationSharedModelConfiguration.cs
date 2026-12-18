@@ -573,6 +573,38 @@ internal static class CaseEvaluationSharedModelConfiguration
             b.HasOne<HealthcareSupport.CaseEvaluation.AppointmentDocuments.AppointmentDocument>().WithMany().IsRequired().HasForeignKey(x => x.AppointmentDocumentId).OnDelete(DeleteBehavior.NoAction);
         });
 
+        // 2026-12-17: one row per queued virus check of an uploaded file. The held file waits in the
+        // staging store, not in MinIO; this row carries the new file's details until the check is clean.
+        // Indexed for the sweeper (Queued rows by age) and for a document's history.
+        builder.Entity<HealthcareSupport.CaseEvaluation.AppointmentDocuments.AppointmentDocumentScan>(b =>
+        {
+            b.ToTable(CaseEvaluationConsts.DbTablePrefix + "AppointmentDocumentScans", CaseEvaluationConsts.DbSchema);
+            b.ConfigureByConvention();
+            b.Property(x => x.TenantId).HasColumnName(TenantIdColumn);
+            b.Property(x => x.AppointmentDocumentId).HasColumnName("AppointmentDocumentId").IsRequired();
+            b.Property(x => x.AppointmentId).HasColumnName("AppointmentId").IsRequired();
+            b.Property(x => x.StagedFileId).HasColumnName("StagedFileId").IsRequired().HasMaxLength(HealthcareSupport.CaseEvaluation.AppointmentDocuments.DocumentScanConsts.StagedFileIdMaxLength);
+            b.Property(x => x.TargetBlobName).HasColumnName("TargetBlobName").IsRequired().HasMaxLength(HealthcareSupport.CaseEvaluation.AppointmentDocuments.AppointmentDocumentConsts.BlobNameMaxLength);
+            b.Property(x => x.FileName).HasColumnName("FileName").IsRequired().HasMaxLength(HealthcareSupport.CaseEvaluation.AppointmentDocuments.AppointmentDocumentConsts.FileNameMaxLength);
+            b.Property(x => x.ContentType).HasColumnName("ContentType").HasMaxLength(HealthcareSupport.CaseEvaluation.AppointmentDocuments.AppointmentDocumentConsts.ContentTypeMaxLength);
+            b.Property(x => x.FileSize).HasColumnName("FileSize");
+            b.Property(x => x.UploadedByUserId).HasColumnName("UploadedByUserId");
+            b.Property(x => x.StatusWhenClean).HasColumnName("StatusWhenClean");
+            b.Property(x => x.IsReplacement).HasColumnName("IsReplacement");
+            b.Property(x => x.ReplacedFileStatus).HasColumnName("ReplacedFileStatus");
+            b.Property(x => x.IsAdHoc).HasColumnName("IsAdHoc");
+            b.Property(x => x.IsJointDeclaration).HasColumnName("IsJointDeclaration");
+            b.Property(x => x.State).HasColumnName("State");
+            b.Property(x => x.Signature).HasColumnName("Signature").HasMaxLength(HealthcareSupport.CaseEvaluation.AppointmentDocuments.DocumentScanConsts.SignatureMaxLength);
+            b.Property(x => x.Attempts).HasColumnName("Attempts");
+            b.Property(x => x.LastAttemptAt).HasColumnName("LastAttemptAt");
+            b.Property(x => x.CompletedAt).HasColumnName("CompletedAt");
+            b.Property(x => x.StuckAlertedAt).HasColumnName("StuckAlertedAt");
+            b.HasIndex(x => new { x.State, x.CreationTime });
+            b.HasIndex(x => x.AppointmentDocumentId);
+            b.HasOne<HealthcareSupport.CaseEvaluation.AppointmentDocuments.AppointmentDocument>().WithMany().IsRequired().HasForeignKey(x => x.AppointmentDocumentId).OnDelete(DeleteBehavior.NoAction);
+        });
+
         // 2026-10-13: the PHI access log. Ids only, append-only, never deleted. No foreign keys on
         // purpose: a log row must outlive anything it points at, and must never block a write
         // elsewhere. Indexed for the four questions it answers: who saw this patient, who saw this

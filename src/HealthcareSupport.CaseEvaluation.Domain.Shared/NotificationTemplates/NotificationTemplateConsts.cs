@@ -257,6 +257,21 @@ public static class NotificationTemplateConsts
         public const string CaseTrackerMissingIntakes = "CaseTrackerMissingIntakes";
 
         /// <summary>
+        /// 2026-12-17 (large uploads) -- an upload did not make it onto the appointment: the background
+        /// virus check blocked it (a virus, or too complex to check fully) or the held file was lost before
+        /// the check (a disk fault on our side, never described as a virus). To the uploader, CC the office
+        /// inbox and Intake. Carries the confirmation number and the uploader's own file name only.
+        /// </summary>
+        public const string DocumentUploadProblem = "DocumentUploadProblem";
+
+        /// <summary>
+        /// 2026-12-17 -- uploads in an office have waited more than an hour for the virus check (usually
+        /// the scanner is down). To the technical list in <c>CaseTracker:FeedAlertRecipients</c>, once per
+        /// upload. Counts and times only; no PHI and no file names.
+        /// </summary>
+        public const string DocumentScanStuck = "DocumentScanStuck";
+
+        /// <summary>
         /// Item F (2026-08-22) -- sent when staff try to invite an email that already has an account
         /// in the office. The invite is a dead end (registration rejects the duplicate), so instead of
         /// an error the staff surface offers to email the person a sign-in link. Tenant-scoped, NOT in
@@ -394,6 +409,10 @@ public static class NotificationTemplateConsts
             CaseTrackerPushRetrying,
             CaseTrackerFeedAlert,
             CaseTrackerMissingIntakes,
+
+            // 2026-12-17 -- the background virus check of uploads.
+            DocumentUploadProblem,
+            DocumentScanStuck,
 
             // Issue #3 (2026-07-16) -- existing-account accessor "you were added" notice.
             AccessorAppointmentAdded,
