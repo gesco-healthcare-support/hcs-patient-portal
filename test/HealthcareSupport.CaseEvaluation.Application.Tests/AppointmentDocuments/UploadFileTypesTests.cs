@@ -341,13 +341,17 @@ public class UploadFileTypesTests
     // ------------------------------------------------------------------ headers in detail
 
     [Fact]
-    public void A_pdf_header_is_found_anywhere_in_the_first_kilobyte_and_not_after()
+    public void A_pdf_header_may_follow_junk_but_only_inside_the_first_kilobyte()
     {
-        var early = new string(' ', 100) + "%PDF-1.7";
-        var late = new string(' ', 1100) + "%PDF-1.7";
+        // Intended loosening: the old check wanted "%PDF" at byte 0; the PDF specification allows the
+        // header anywhere in the first 1024 bytes, and some scanners and mail gateways prepend bytes.
+        string At(int offset) => new string(' ', offset) + "%PDF-1.7";
 
-        Inspect(Ascii(early), "a.pdf").Outcome.ShouldBe(UploadFileOutcome.Accepted);
-        Inspect(Ascii(late), "a.pdf").Outcome.ShouldBe(UploadFileOutcome.NotReallyThatType);
+        Inspect(Ascii(At(100)), "a.pdf").Outcome.ShouldBe(UploadFileOutcome.Accepted);
+        Inspect(Ascii(At(1019)), "a.pdf").Outcome.ShouldBe(UploadFileOutcome.Accepted);   // ends at byte 1023
+        Inspect(Ascii(At(1020)), "a.pdf").Outcome.ShouldBe(UploadFileOutcome.NotReallyThatType);
+        Inspect(Ascii(At(1024)), "a.pdf").Outcome.ShouldBe(UploadFileOutcome.NotReallyThatType); // byte 1025 on
+        Inspect(Ascii(At(1100)), "a.pdf").Outcome.ShouldBe(UploadFileOutcome.NotReallyThatType);
     }
 
     [Fact]
@@ -525,6 +529,29 @@ public class UploadFileTypesTests
         var odd = (byte[])bytes.Clone();
         BitConverter.GetBytes((ushort)20).CopyTo(odd, 0x1E);
         CompoundFileDirectory.ContainsStream(new MemoryStream(odd), "WordDocument").ShouldBeFalse();
+    }
+
+    [Fact]
+    public void A_header_claiming_more_fat_sectors_than_the_file_could_need_is_refused_before_any_table_is_built()
+    {
+        // 203 sectors of 512 bytes need about 3 FAT sectors. This header claims 100, every one of
+        // them pointing at the real FAT sector, with the Word directory intact: without the
+        // plausibility bound the file would be read as a good .doc, and the table built for the claim
+        // would grow with the claim instead of with the file.
+        var bytes = new byte[203 * 512];
+        WordCfb().ToArray().CopyTo(bytes, 0);
+        BitConverter.GetBytes(100u).CopyTo(bytes, 0x2C);
+        for (var i = 0; i < 100; i++)
+        {
+            BitConverter.GetBytes(0u).CopyTo(bytes, 0x4C + (i * 4));
+        }
+
+        CompoundFileDirectory.ContainsStream(new MemoryStream(bytes), "WordDocument").ShouldBeFalse();
+        Inspect(new MemoryStream(bytes), "lying.doc").Outcome.ShouldBe(UploadFileOutcome.NotReallyThatType);
+
+        // The same file with an honest count is still a good .doc.
+        BitConverter.GetBytes(1u).CopyTo(bytes, 0x2C);
+        CompoundFileDirectory.ContainsStream(new MemoryStream(bytes), "WordDocument").ShouldBeTrue();
     }
 
     [Fact]

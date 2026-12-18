@@ -81,7 +81,13 @@ public static class CompoundFileDirectory
         var totalSectors = (stream.Length / sectorSize) - 1;
         var fatSectorCount = BinaryPrimitives.ReadUInt32LittleEndian(header.AsSpan(0x2C));
         var firstDirectorySector = BinaryPrimitives.ReadUInt32LittleEndian(header.AsSpan(0x30));
-        if (fatSectorCount == 0 || fatSectorCount > totalSectors)
+
+        // A real file needs one FAT sector per (sectorSize / 4) sectors, plus the FAT sectors' own
+        // share. A header claiming more is lying, and the table it would make us allocate grows
+        // with the claim rather than with the bytes actually read, so it is refused up front.
+        var entriesPerSector = sectorSize / 4;
+        var plausibleFatSectors = ((totalSectors + entriesPerSector - 1) / entriesPerSector) + 1;
+        if (fatSectorCount == 0 || fatSectorCount > totalSectors || fatSectorCount > plausibleFatSectors)
         {
             return false;
         }
