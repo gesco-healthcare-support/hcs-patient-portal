@@ -8,6 +8,7 @@ using HealthcareSupport.CaseEvaluation.Appointments;
 using HealthcareSupport.CaseEvaluation.BlobContainers;
 using HealthcareSupport.CaseEvaluation.EntityFrameworkCore;
 using HealthcareSupport.CaseEvaluation.EntityFrameworkCore.Notifications.Delivery;
+using HealthcareSupport.CaseEvaluation.Logging;
 using HealthcareSupport.CaseEvaluation.Enums;
 using HealthcareSupport.CaseEvaluation.Notifications;
 using HealthcareSupport.CaseEvaluation.NotificationTemplates;
@@ -17,6 +18,7 @@ using HealthcareSupport.CaseEvaluation.TestData;
 using HealthcareSupport.CaseEvaluation.Uploads;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using NSubstitute;
 using Shouldly;
@@ -134,6 +136,27 @@ public class EfCoreDocumentScanTests
         problem.TemplateCode.ShouldBe(NotificationTemplateConsts.Codes.DocumentUploadProblem);
         problem.Variables["UploadProblemDetail"]!.ToString()!.ShouldContain("virus");
         problem.Variables["UploadProblemNextStep"]!.ToString()!.ShouldContain("clean copy");
+    }
+
+    [Fact]
+    public async Task A_line_break_in_the_signature_cannot_forge_a_second_log_entry()
+    {
+        // The signature comes from outside the process (clamd). The scanner refuses a reply with a
+        // control character, but the "upload blocked" log line must not depend on that.
+        var logs = new RecordingLoggerProvider();
+        GetRequiredService<ILoggerFactory>().AddProvider(logs);
+        var appointmentId = await CreateAppointmentAsync();
+        var dto = await UploadAsync(appointmentId, "TEST-forged.pdf");
+        var scan = await QueuedScanAsync(dto.Id);
+        _scanner.Next = () => UploadScanResult.Found("Eicar-Signature\r\nFORGED entry\u001b[2J");
+
+        (await ProcessAsync(scan!.Id)).ShouldBe(DocumentScanOutcome.Infected);
+
+        var blocked = logs.Entries.Single(e => e.Message.Contains("upload blocked", StringComparison.Ordinal));
+        blocked.Message.ShouldNotContain("\r");
+        blocked.Message.ShouldNotContain("\n");
+        blocked.Message.ShouldNotContain("\u001b");
+        blocked.Message.ShouldContain("Eicar-SignatureFORGED entry[2J");
     }
 
     [Fact]

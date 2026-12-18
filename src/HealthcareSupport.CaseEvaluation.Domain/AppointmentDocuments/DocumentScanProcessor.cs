@@ -322,10 +322,11 @@ public class DocumentScanProcessor : DomainService
         var stagedFileId = scan.StagedFileId;
         AfterCommit(() => _stagingStore.MoveToQuarantine(stagedFileId));
 
-        // The signature and container only; never the file name, which an uploader chose.
+        // The signature and container only; never the file name, which an uploader chose. The
+        // signature came from outside the process (clamd), so control characters are stripped.
         Logger.LogWarning(
             "DocumentScanProcessor: upload blocked ({State}), signature {Signature}, scan {ScanId}.",
-            scan.State, scan.Signature, scan.Id);
+            scan.State, ScanSignatureLogText.ForLog(scan.Signature), scan.Id);
 
         await PublishProblemAsync(scan, document,
             tooComplex ? DocumentUploadProblemReason.TooComplexToCheck : DocumentUploadProblemReason.VirusFound);

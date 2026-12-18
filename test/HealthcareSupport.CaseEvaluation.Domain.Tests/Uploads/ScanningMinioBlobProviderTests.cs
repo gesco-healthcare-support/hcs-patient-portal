@@ -154,6 +154,23 @@ public class ScanningMinioBlobProviderTests
         entry.Message.ShouldNotContain(".pdf");
     }
 
+    [Fact]
+    public async Task A_line_break_in_the_signature_cannot_forge_a_second_log_entry()
+    {
+        // The signature arrives from outside the process (clamd). A real reply never carries a line
+        // break (the scanner refuses one), but the log line must not depend on that.
+        _scanner.ScanAsync(Arg.Any<Stream>(), Arg.Any<CancellationToken>())
+            .Returns(UploadScanResult.Found("Test.Sig-1\r\nFORGED entry\u001b[2J"));
+
+        await Should.ThrowAsync<BusinessException>(() => Provider().SaveAsync(Args(new MemoryStream(Bytes(8)))));
+
+        var entry = _log.Entries.ShouldHaveSingleItem();
+        entry.Message.ShouldNotContain("\r");
+        entry.Message.ShouldNotContain("\n");
+        entry.Message.ShouldNotContain("\u001b");
+        entry.Message.ShouldContain("Test.Sig-1FORGED entry[2J");
+    }
+
     /// <summary>The provider under test, with the MinIO write replaced by a recorder.</summary>
     private sealed class RecordingProvider : ScanningMinioBlobProvider
     {

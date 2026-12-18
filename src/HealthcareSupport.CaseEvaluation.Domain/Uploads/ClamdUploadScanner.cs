@@ -1,6 +1,7 @@
 using System;
 using System.Buffers.Binary;
 using System.IO;
+using System.Linq;
 using System.Net.Sockets;
 using System.Text;
 using System.Threading;
@@ -146,7 +147,9 @@ public class ClamdUploadScanner : IUploadScanner, ITransientDependency
             && reply.EndsWith(FoundSuffix, StringComparison.Ordinal))
         {
             var signature = reply[FoundPrefix.Length..^FoundSuffix.Length].Trim();
-            if (signature.Length > 0 && !signature.Contains(' '))
+            // A real threat name is one token of printable characters. Anything else is a reply
+            // we do not understand, so the scan fails closed rather than storing or logging it.
+            if (signature.Length > 0 && !signature.Contains(' ') && !signature.Any(char.IsControl))
             {
                 return UploadScanResult.Found(signature);
             }
