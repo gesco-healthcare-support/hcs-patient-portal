@@ -146,8 +146,7 @@ the active `PackageDetail`(s) for the appointment's type (union of their active
 appointment has an `AppointmentDocument` whose `SourceDocumentId` matches the master
 Document id AND whose `Status == Accepted`; otherwise it is reported in its most-actionable
 state (`RequiredDocumentState`: AwaitingReview > Rejected > NotUploaded). The pure matching
-
-+ state logic lives in `RequiredDocumentEvaluator` and is unit-tested; the AppService only
+state logic lives in `RequiredDocumentEvaluator` and is unit-tested; the AppService only
 fetches the inputs and wraps them in `MissingRequiredDocumentsResultDto` (required count +
 missing list) so the UI can distinguish "no package", "all received", and "outstanding".
 The "required docs for a type" resolution is duplicated with `PackageDocumentQueueHandler`
@@ -172,12 +171,12 @@ skip). The ONE exception is `GenerateAppointmentPacketArgs.ReRender` with a `Kin
 `AppointmentPartiesAppService` queues when staff change the attorneys or the claim examiner on a live
 appointment, because the attorney and claim examiner packet names them. Then the job:
 
-+ renders to a NEW key and saves it with `overrideExisting: false`, so no stored file is ever
+- renders to a NEW key and saves it with `overrideExisting: false`, so no stored file is ever
   overwritten;
-+ calls `ReplaceGeneratedFileAsync`, which writes an `AppointmentPacketVersion` holding the old key
+- calls `ReplaceGeneratedFileAsync`, which writes an `AppointmentPacketVersion` holding the old key
   and repoints the row. The row stays Generated on the old file until then, so the packet can be
   downloaded throughout;
-+ announces `PacketGeneratedEto` after the commit. The email goes once per address, so only a new
+- announces `PacketGeneratedEto` after the commit. The email goes once per address, so only a new
   party is mailed, with the new copy, and nobody gets the old copy first.
 
 A permanent render failure leaves the row as it was (NOT Failed: its file is still good) and still
@@ -191,13 +190,13 @@ patient packet is rendered from `patient-deu` instead of `patient`: the same 12 
 Disability Questionnaire (DEU form 100). `GenerateAppointmentPacketJob.IncludesDeuForm` decides it; "represented"
 is `PacketTokenContext.HasApplicantAttorney`, a live applicant-attorney link OR a typed applicant-attorney email.
 
-+ It is still ONE `PacketKind.Patient` packet: same blob path, same file name, same Case Tracker entry. Only the
+- It is still ONE `PacketKind.Patient` packet: same blob path, same file name, same Case Tracker entry. Only the
   template differs.
-+ Its 19 pre-filled values are `Templates/DeuFormValues.cs` (the `##Deu.*##` tokens): trimmed, and `""` when
+- Its 19 pre-filled values are `Templates/DeuFormValues.cs` (the `##Deu.*##` tokens): trimmed, and `""` when
   unknown, because the template renders an empty fillable field under the field's old name for an empty value.
-+ Decided when the packet is generated. A packet already sent is kept as sent if an attorney is added or removed
+- Decided when the packet is generated. A packet already sent is kept as sent if an attorney is added or removed
   later (staff decision); nothing re-renders the patient packet.
-+ Since the same change, the packet employer tokens (every packet) come from the NEWEST live employer row, the Case
+- Since the same change, the packet employer tokens (every packet) come from the NEWEST live employer row, the Case
   Tracker intake's rule.
 
 ### PDF replaces DOCX (parity note)
@@ -210,26 +209,26 @@ still matches OLD exactly.
 
 ### Blob containers used
 
-+ `appointment-documents` -- uploaded files.
-+ `appointment-packets` -- generated PDF packets.
-+ `anonymous-uploads` -- temporary landing zone for unauthenticated patient uploads before
+- `appointment-documents` -- uploaded files.
+- `appointment-packets` -- generated PDF packets.
+- `anonymous-uploads` -- temporary landing zone for unauthenticated patient uploads before
   they are moved to `appointment-documents`.
 
 ## Gotchas
 
-+ `PacketGenerationStatus` enum starts at 1 to avoid the `default(int) = 0` trap
+- `PacketGenerationStatus` enum starts at 1 to avoid the `default(int) = 0` trap
   mapping an unset enum to a valid value. Do not add a `0` member.
-+ `GenerateAppointmentPacketJob` catches `IOException | InvalidOperationException |
+- `GenerateAppointmentPacketJob` catches `IOException | InvalidOperationException |
   ArgumentException | AbpDbConcurrencyException` per kind and calls `MarkFailedAsync`
   WITHOUT rethrowing, so one failing kind does not block the others. Transport failures
   from the packet-renderer sidecar are NOT caught -- they propagate and let Hangfire
   retry the whole job.
-+ Composite unique index `(TenantId, AppointmentId, Kind)` on `AppointmentPackets` is
+- Composite unique index `(TenantId, AppointmentId, Kind)` on `AppointmentPackets` is
   filtered; `EnsureGeneratingAsync` relies on it for safe upsert.
-+ `PacketGeneratedEto` publish is deferred to `UoW.OnCompleted` inside the job to avoid
+- `PacketGeneratedEto` publish is deferred to `UoW.OnCompleted` inside the job to avoid
   the email handler querying the packet row before `MarkGeneratedAsync` commits.
 
 ## Related
 
-+ docs/business-domain/APPOINTMENT-LIFECYCLE.md
-+ docs/parity/_parity-flags.md
+- docs/business-domain/APPOINTMENT-LIFECYCLE.md
+- docs/parity/_parity-flags.md
