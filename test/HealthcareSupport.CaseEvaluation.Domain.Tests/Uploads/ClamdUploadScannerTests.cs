@@ -104,6 +104,9 @@ public class ClamdUploadScannerTests
     [InlineData("UNKNOWN COMMAND\0")]
     [InlineData("\0")]
     [InlineData("stream: OK FOUND extra")]
+    [InlineData("stream: Test.Sig-1\rForged FOUND\0")]
+    [InlineData("stream: Test.Sig-1\u001b[2J FOUND\0")]
+    [InlineData("stream: Test\tSig FOUND\0")]
     public async Task Any_other_reply_fails_closed(string reply)
     {
         await using var clamd = FakeClamd.Replying(reply);

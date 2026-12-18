@@ -168,6 +168,9 @@ services:
     mem_limit: ${CLAMAV_MEM_LIMIT:-4g}
     volumes:
       - clamavdb:/var/lib/clamav
+      # 2026-12-17 (large uploads): explicit limits instead of the image defaults, which skip
+      # anything over 100 MB and report it clean. Read-only; see the file for each setting.
+      - ./docker/clamav/clamd.conf:/etc/clamav/clamd.conf:ro
     logging: *default-logging
     # The image's own HEALTHCHECK (clamdcheck.sh) reports healthy once clamd answers.
 
@@ -447,6 +450,9 @@ services:
       AllowedHosts: "${BASE_DOMAIN};*.${BASE_DOMAIN};localhost"
       # B11: the malware scanner. Required outside Development (HostingConfigValidator).
       Clamd__Host: clamav
+      # 2026-12-17 (large uploads): where uploads wait for their background virus check. Must be the
+      # mount point of the uploadstaging volume below; the api refuses to start otherwise.
+      UploadStaging__RootPath: /app/upload-staging
       AuthServer__Authority: "https://auth.${BASE_DOMAIN}"
       # Split-horizon: reach the AuthServer for OIDC discovery over the internal
       # network, but validate tokens against the public issuer (see IssuerValidator).
@@ -527,6 +533,13 @@ services:
       # nothing. That trap already costs this deploy two host-side prerequisites (#1152
       # docs-site, #1127 admin-passwords); a named volume adds no third thing to forget.
       - "apilogs:/app/Logs"
+      # 2026-12-17 (large uploads): held uploads waiting for their background virus check, and
+      # quarantined files (kept 14 days). NAMED volume for the same reason as apilogs: it takes the
+      # app user's ownership from the image (the Dockerfile creates /app/upload-staging). It survives
+      # deploys, so a check waiting through a restart is not lost. Not in MinIO and not in the
+      # nightly backup: only clean files ever reach storage. Only the api mounts it, and only the
+      # api runs background jobs; the AuthServer never may (IsJobExecutionEnabled = false).
+      - "uploadstaging:/app/upload-staging"
       # B12: the generated admin passwords, one file per database, owner-read-only. Read-WRITE
       # because either process may be the one that first creates a database. Harmless on Azure,
       # where the directory key is left empty and the vault is used instead.
@@ -655,6 +668,9 @@ volumes:
   apilogs:
   authserverlogs:
   clamavdb:
+  # 2026-12-17: held and quarantined uploads (api only). It holds only files waiting for a check (minutes)
+  # and quarantined ones (14 days, purged daily); /srv's disk alert (70% / 85%) watches it with everything else.
+  uploadstaging:
 
 secrets:
   # The ABP Commercial feed key (#703). It used to be a build ARG, and Docker records

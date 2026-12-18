@@ -1,6 +1,7 @@
 using System;
 using System.Buffers.Binary;
 using System.IO;
+using System.Linq;
 using System.Net.Sockets;
 using System.Text;
 using System.Threading;
@@ -44,7 +45,14 @@ public class ClamdUploadScanner : IUploadScanner, ITransientDependency
         _options = options.Value;
     }
 
-    public async Task<UploadScanResult> ScanAsync(Stream content, CancellationToken cancellationToken = default)
+    public Task<UploadScanResult> ScanAsync(Stream content, CancellationToken cancellationToken = default) =>
+        ScanAsync(content, TimeSpan.FromSeconds(_options.TimeoutSeconds), cancellationToken);
+
+    /// <summary>
+    /// The background check of a large file passes a budget sized to the file
+    /// (<c>DocumentScanConsts.ScanTimeoutFor</c>); a request-time scan keeps <c>Clamd:TimeoutSeconds</c>.
+    /// </summary>
+    public async Task<UploadScanResult> ScanAsync(Stream content, TimeSpan timeout, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(_options.Host))
         {
@@ -52,8 +60,8 @@ public class ClamdUploadScanner : IUploadScanner, ITransientDependency
         }
 
         var startPosition = content.CanSeek ? content.Position : (long?)null;
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(_options.TimeoutSeconds));
-        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);
+        using var timeoutSource = new CancellationTokenSource(timeout);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutSource.Token);
 
         try
         {
@@ -63,7 +71,7 @@ public class ClamdUploadScanner : IUploadScanner, ITransientDependency
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
             throw new UploadScanUnavailableException(
-                $"clamd gave no verdict within {_options.TimeoutSeconds} seconds.");
+                $"clamd gave no verdict within {timeout.TotalSeconds:0} seconds.");
         }
         catch (Exception ex) when (ex is SocketException or IOException)
         {
@@ -139,7 +147,9 @@ public class ClamdUploadScanner : IUploadScanner, ITransientDependency
             && reply.EndsWith(FoundSuffix, StringComparison.Ordinal))
         {
             var signature = reply[FoundPrefix.Length..^FoundSuffix.Length].Trim();
-            if (signature.Length > 0 && !signature.Contains(' '))
+            // A real threat name is one token of printable characters. Anything else is a reply
+            // we do not understand, so the scan fails closed rather than storing or logging it.
+            if (signature.Length > 0 && !signature.Contains(' ') && !signature.Any(char.IsControl))
             {
                 return UploadScanResult.Found(signature);
             }

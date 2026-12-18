@@ -18,6 +18,7 @@ using HealthcareSupport.CaseEvaluation.Notifications.Events;
 using HealthcareSupport.CaseEvaluation.PackageDetails;
 using HealthcareSupport.CaseEvaluation.Security;
 using HealthcareSupport.CaseEvaluation.TestData;
+using HealthcareSupport.CaseEvaluation.Uploads;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using NSubstitute;
@@ -70,6 +71,7 @@ public abstract class AppointmentDocumentsServiceFlowTests<TStartupModule>
     private static readonly byte[] PdfBytes = Encoding.ASCII.GetBytes("%PDF-1.7 synthetic");
 
     private IBlobContainer<AppointmentDocumentsContainer> _blobs = null!;
+    private readonly ScriptedScanner _scanner = new();
     private IBlobContainer<AppointmentPacketsContainer> _packetBlobs = null!;
     private IBackgroundJobManager _jobs = null!;
     private ILocalEventBus _events = null!;
@@ -113,6 +115,42 @@ public abstract class AppointmentDocumentsServiceFlowTests<TStartupModule>
         services.Replace(ServiceDescriptor.Singleton<IBlobContainer<AppointmentPacketsContainer>>(_packetBlobs));
         services.Replace(ServiceDescriptor.Singleton<IBackgroundJobManager>(_jobs));
         services.Replace(ServiceDescriptor.Singleton<ILocalEventBus>(_events));
+        services.Replace(ServiceDescriptor.Singleton<IUploadScanner>(_scanner));
+    }
+
+    /// <summary>
+    /// 2026-12-17 (background virus check): runs every waiting check the way the background job does.
+    /// The upload request now only HOLDS the file. Storing it, the replaced-file record, the final
+    /// status and the "uploaded" event all happen in the check, so each test that pins those runs this
+    /// step and then asserts exactly what it asserted before.
+    /// </summary>
+    private async Task RunWaitingChecksAsync()
+    {
+        var processor = GetRequiredService<DocumentScanProcessor>();
+        var scans = GetRequiredService<IRepository<AppointmentDocumentScan, Guid>>();
+        using (_currentTenant.Change(TenantsTestData.TenantARef))
+        {
+            var waiting = await WithUnitOfWorkAsync(async () =>
+                (await scans.GetListAsync(s => s.State == DocumentScanState.Queued))
+                    .OrderBy(s => s.CreationTime).Select(s => s.Id).ToList());
+            waiting.ShouldNotBeEmpty("the upload queued its virus check");
+            foreach (var scanId in waiting)
+            {
+                await processor.ProcessAsync(scanId);
+            }
+        }
+    }
+
+    /// <summary>The scanner the checks call; clean unless a test says otherwise. It reads the whole stream, as clamd does.</summary>
+    private sealed class ScriptedScanner : IUploadScanner
+    {
+        public Func<UploadScanResult> Next { get; set; } = () => UploadScanResult.Clean;
+
+        public async Task<UploadScanResult> ScanAsync(Stream content, CancellationToken cancellationToken = default)
+        {
+            await content.CopyToAsync(Stream.Null, cancellationToken);
+            return Next();
+        }
     }
 
     // ------------------------------------------------------------------ harness
@@ -324,9 +362,15 @@ public abstract class AppointmentDocumentsServiceFlowTests<TStartupModule>
         AppointmentDocumentDto result = null!;
         await AsStaff(async () => result = await Upload(Pdf(), documentName: "  Synthetic intake  "));
 
-        result.Status.ShouldBe(DocumentStatus.Accepted);
-        result.DocumentName.ShouldBe("Synthetic intake");
+        // In between: the file is held for its virus check; nothing stored, nothing announced.
+        result.Status.ShouldBe(DocumentStatus.Scanning);
+        SavedBlobNames().ShouldBeEmpty();
+        Published<AppointmentDocumentUploadedEto>().ShouldBeEmpty();
+        await RunWaitingChecksAsync();
+
         var stored = await ReloadAsync(result.Id);
+        stored.Status.ShouldBe(DocumentStatus.Accepted);
+        result.DocumentName.ShouldBe("Synthetic intake");
         stored.IsAdHoc.ShouldBeTrue();
         stored.ResponsibleUserId.ShouldBe(StaffUserId);
         stored.BlobName.ShouldStartWith($"{TenantsTestData.TenantARef:N}/{AppointmentId:N}/");
@@ -377,22 +421,25 @@ public abstract class AppointmentDocumentsServiceFlowTests<TStartupModule>
     }
 
     [Fact]
-    public async Task A_failed_upload_deletes_the_file_it_already_stored()
+    public async Task A_check_that_fails_after_storing_deletes_nothing_and_keeps_the_file_under_the_checks_own_key()
     {
-        // The event publish runs AFTER the blob save. Making it throw fails the unit of work, and
-        // the compensating delete must then remove the orphaned file -- even though the delete
-        // itself also fails, which must not mask the original error.
+        // 2026-12-17: the upload request no longer stores anything, so the old request-time
+        // compensating delete is gone. Its successor: the check stores the file under the check's OWN
+        // key and then fails (here, the event publish). Nothing is deleted: in production the check's
+        // unit of work rolls back, the upload keeps waiting, and the sweep's rerun writes the same key.
+        //
+        // What this rig can and cannot show: the STORAGE half only. This test module disables
+        // unit-of-work transactions, so the rollback and the rerun cannot be shown here.
         _events.PublishAsync(Arg.Any<AppointmentDocumentUploadedEto>(), Arg.Any<bool>())
             .ThrowsAsync(new InvalidOperationException("synthetic publish failure"));
-        _blobs.DeleteAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
-            .ThrowsAsync(new IOException("synthetic delete failure"));
+        AppointmentDocumentDto result = null!;
+        await AsStaff(async () => result = await Upload(Pdf()));
 
-        await AsStaff(async () =>
-            (await Should.ThrowAsync<InvalidOperationException>(() => Upload(Pdf())))
-                .Message.ShouldBe("synthetic publish failure"));
+        (await Should.ThrowAsync<InvalidOperationException>(RunWaitingChecksAsync))
+            .Message.ShouldBe("synthetic publish failure");
 
-        var saved = SavedBlobNames().ShouldHaveSingleItem();
-        await _blobs.Received(1).DeleteAsync(saved, Arg.Any<CancellationToken>());
+        SavedBlobNames().ShouldHaveSingleItem().ShouldBe((await ReloadAsync(result.Id)).BlobName);
+        await _blobs.DidNotReceiveWithAnyArgs().DeleteAsync(default!, default);
     }
 
     // ------------------------------------------------------------------ reads
@@ -601,9 +648,15 @@ public abstract class AppointmentDocumentsServiceFlowTests<TStartupModule>
             result = await _documents.UploadPackageDocumentAsync(document.Id, "signed-form.pdf", "application/pdf", 20, Pdf());
         });
 
-        result.FileName.ShouldBe("signed-form.pdf");
-        result.Status.ShouldBe(DocumentStatus.Accepted);
-        result.RejectionReason.ShouldBeNull();
+        // In between, the row still names its previous file; the check takes the new one over.
+        result.Status.ShouldBe(DocumentStatus.Scanning);
+        result.FileName.ShouldBe("synthetic-intake.pdf");
+        await RunWaitingChecksAsync();
+
+        var final = await ReloadAsync(document.Id);
+        final.FileName.ShouldBe("signed-form.pdf");
+        final.Status.ShouldBe(DocumentStatus.Accepted);
+        final.RejectionReason.ShouldBeNull();
         await _blobs.DidNotReceiveWithAnyArgs().DeleteAsync(default!, default);
         Published<AppointmentDocumentUploadedEto>().ShouldHaveSingleItem().IsAdHoc.ShouldBeFalse();
 
@@ -623,12 +676,15 @@ public abstract class AppointmentDocumentsServiceFlowTests<TStartupModule>
     }
 
     [Fact]
-    public async Task A_package_upload_that_fails_to_commit_keeps_the_old_file_and_removes_only_the_new_one()
+    public async Task A_package_upload_whose_check_fails_to_commit_deletes_neither_file()
     {
         // The failed-commit data loss. The replaced file used to be deleted BEFORE the unit of work
         // committed, so a commit failure removed the new file (the compensating delete) as well as
         // the old one, while the rolled-back row still named the old one. The publish runs after
         // the replace, so making it throw fails the unit of work at exactly that point.
+        //
+        // 2026-12-17: that point is now the background check, not the request. The new file is
+        // stored under the check's own key and kept for the rerun, so neither file is deleted.
         //
         // What this rig can and cannot show: it asserts the STORAGE half -- only the new file is
         // removed. It cannot show the row and the version record rolling back, because this test
@@ -641,35 +697,35 @@ public abstract class AppointmentDocumentsServiceFlowTests<TStartupModule>
         await AsStaff(async () =>
         {
             var document = await InsertDocumentAsync();
-            (await Should.ThrowAsync<InvalidOperationException>(() =>
-                    _documents.UploadPackageDocumentAsync(document.Id, "signed-form.pdf", "application/pdf", 20, Pdf())))
-                .Message.ShouldBe("synthetic publish failure");
+            await _documents.UploadPackageDocumentAsync(document.Id, "signed-form.pdf", "application/pdf", 20, Pdf());
         });
+        (await Should.ThrowAsync<InvalidOperationException>(RunWaitingChecksAsync))
+            .Message.ShouldBe("synthetic publish failure");
 
-        var saved = SavedBlobNames().ShouldHaveSingleItem();
-        await _blobs.Received(1).DeleteAsync(saved, Arg.Any<CancellationToken>());
-        await _blobs.DidNotReceive().DeleteAsync("office-a/old-blob", Arg.Any<CancellationToken>());
+        SavedBlobNames().ShouldHaveSingleItem();
+        await _blobs.DidNotReceiveWithAnyArgs().DeleteAsync(default!, default);
     }
 
     [Fact]
     public async Task A_package_upload_the_scanner_refuses_leaves_the_document_and_its_history_untouched()
     {
-        // The scanner refuses inside the store. Nothing after it may run: no record of a replaced
-        // file, and no row pointing at a file that was never stored.
-        _blobs.SaveAsync(Arg.Any<string>(), Arg.Any<Stream>(), Arg.Any<bool>(), Arg.Any<CancellationToken>())
-            .ThrowsAsync(new BusinessException(CaseEvaluationDomainErrorCodes.UploadRefused));
+        // The scanner refuses. Nothing after it may run: no record of a replaced file, and no row
+        // pointing at a file that was never stored. 2026-12-17: the refusal now comes from the
+        // background check, so the row ends Quarantined (blocked, replaceable) instead of staying
+        // Rejected, and the uploader is emailed instead of the request failing.
+        _scanner.Next = () => UploadScanResult.Found("Eicar-Signature");
         AppointmentDocument document = null!;
         await AsStaff(async () =>
         {
             document = await InsertDocumentAsync(d => d.Status = DocumentStatus.Rejected);
-            (await Should.ThrowAsync<BusinessException>(() =>
-                    _documents.UploadPackageDocumentAsync(document.Id, "signed-form.pdf", "application/pdf", 20, Pdf())))
-                .Code.ShouldBe(CaseEvaluationDomainErrorCodes.UploadRefused);
+            await _documents.UploadPackageDocumentAsync(document.Id, "signed-form.pdf", "application/pdf", 20, Pdf());
         });
+        await RunWaitingChecksAsync();
 
         var reloaded = await ReloadAsync(document.Id);
         reloaded.BlobName.ShouldBe("office-a/old-blob");
-        reloaded.Status.ShouldBe(DocumentStatus.Rejected);
+        reloaded.Status.ShouldBe(DocumentStatus.Quarantined);
+        SavedBlobNames().ShouldBeEmpty();
         (await VersionsOfAsync(document.Id)).ShouldBeEmpty();
         await _blobs.DidNotReceiveWithAnyArgs().DeleteAsync(default!, default);
     }
@@ -683,8 +739,11 @@ public abstract class AppointmentDocumentsServiceFlowTests<TStartupModule>
         {
             document = await InsertDocumentAsync(d => d.Status = DocumentStatus.Rejected);
             await _documents.UploadPackageDocumentAsync(document.Id, "second.pdf", "application/pdf", 20, Pdf());
-            await _documents.UploadPackageDocumentAsync(document.Id, "third.pdf", "application/pdf", 30, Pdf());
         });
+        await RunWaitingChecksAsync();
+        await AsStaff(async () =>
+            await _documents.UploadPackageDocumentAsync(document.Id, "third.pdf", "application/pdf", 30, Pdf()));
+        await RunWaitingChecksAsync();
 
         var saved = SavedBlobNames();
         saved.Count.ShouldBe(2);
@@ -736,7 +795,9 @@ public abstract class AppointmentDocumentsServiceFlowTests<TStartupModule>
             result = await _documents.UploadByVerificationCodeAsync(document.Id, code, "form.pdf", "application/pdf", 20, Pdf());
         });
 
-        result.Status.ShouldBe(DocumentStatus.Uploaded);
+        result.Status.ShouldBe(DocumentStatus.Scanning);
+        await RunWaitingChecksAsync();
+        (await ReloadAsync(document.Id)).Status.ShouldBe(DocumentStatus.Uploaded);
         await _blobs.DidNotReceive().DeleteAsync(AppointmentDocumentConsts.PendingUploadPlaceholder, Arg.Any<CancellationToken>());
         Published<AppointmentDocumentUploadedEto>().ShouldHaveSingleItem().UploadedByUserId.ShouldBeNull();
         // The placeholder was never a file, so its first upload replaces nothing.
@@ -757,6 +818,7 @@ public abstract class AppointmentDocumentsServiceFlowTests<TStartupModule>
             });
             await _documents.UploadByVerificationCodeAsync(document.Id, code, "form.pdf", "application/pdf", 20, Pdf());
         });
+        await RunWaitingChecksAsync();
 
         SavedBlobNames().ShouldHaveSingleItem().ShouldNotBe("office-a/old-blob");
         await _blobs.DidNotReceive().DeleteAsync("office-a/old-blob", Arg.Any<CancellationToken>());
@@ -814,6 +876,7 @@ public abstract class AppointmentDocumentsServiceFlowTests<TStartupModule>
             document = await InsertDocumentAsync(d => d.VerificationCode = code);
             await _documents.UploadPackageDocumentAsync(document.Id, "form.pdf", "application/pdf", 20, Pdf());
         });
+        await RunWaitingChecksAsync();
 
         (await ReloadAsync(document.Id)).VerificationCode.ShouldBeNull();
     }
@@ -849,9 +912,13 @@ public abstract class AppointmentDocumentsServiceFlowTests<TStartupModule>
         });
 
         result.Id.ShouldBe(document.Id);
-        result.FileName.ShouldBe("rescanned.pdf");
-        result.Status.ShouldBe(DocumentStatus.Accepted);
-        result.RejectionReason.ShouldBeNull();
+        result.Status.ShouldBe(DocumentStatus.Scanning);
+        await RunWaitingChecksAsync();
+
+        var final = await ReloadAsync(document.Id);
+        final.FileName.ShouldBe("rescanned.pdf");
+        final.Status.ShouldBe(DocumentStatus.Accepted);
+        final.RejectionReason.ShouldBeNull();
         await _blobs.DidNotReceiveWithAnyArgs().DeleteAsync(default!, default);
         Published<AppointmentDocumentUploadedEto>().ShouldHaveSingleItem().IsAdHoc.ShouldBeTrue();
 
@@ -905,13 +972,17 @@ public abstract class AppointmentDocumentsServiceFlowTests<TStartupModule>
     {
         // A staff send-back can flag "documents" to ask for a re-upload; the upload gate used to
         // refuse every upload in exactly that state.
+        AppointmentDocument document = null!;
         await AsStaff(async () =>
         {
             await SeedAppointmentStatusAsync(AppointmentStatusType.InfoRequested);
-            var document = await InsertDocumentAsync(d => d.Status = DocumentStatus.Rejected);
+            document = await InsertDocumentAsync(d => d.Status = DocumentStatus.Rejected);
             (await _documents.ReplaceRejectedDocumentAsync(document.Id, "x.pdf", "application/pdf", 20, Pdf()))
-                .Status.ShouldBe(DocumentStatus.Accepted);
+                .Status.ShouldBe(DocumentStatus.Scanning);
         });
+        await RunWaitingChecksAsync();
+
+        (await ReloadAsync(document.Id)).Status.ShouldBe(DocumentStatus.Accepted);
     }
 
     [Fact]
@@ -936,7 +1007,7 @@ public abstract class AppointmentDocumentsServiceFlowTests<TStartupModule>
         // In place, the row keeps the SourceDocumentId that ties it to the requirement. A NEW upload
         // never carried one, so the requirement stayed outstanding however often it was re-sent.
         var consent = Guid.NewGuid();
-        MissingRequiredDocumentsResultDto before = null!, after = null!;
+        MissingRequiredDocumentsResultDto before = null!, between = null!, after = null!;
         await AsStaff(async () =>
         {
             await WithUnitOfWorkAsync(async () =>
@@ -954,10 +1025,14 @@ public abstract class AppointmentDocumentsServiceFlowTests<TStartupModule>
 
             before = await _documents.GetMissingRequiredDocumentsAsync(AppointmentId);
             await _documents.ReplaceRejectedDocumentAsync(document.Id, "consent.pdf", "application/pdf", 20, Pdf());
-            after = await _documents.GetMissingRequiredDocumentsAsync(AppointmentId);
+            between = await _documents.GetMissingRequiredDocumentsAsync(AppointmentId);
         });
+        await RunWaitingChecksAsync();
+        await AsStaff(async () => after = await _documents.GetMissingRequiredDocumentsAsync(AppointmentId));
 
         before.Missing.ShouldHaveSingleItem().State.ShouldBe(RequiredDocumentState.Rejected);
+        // While its virus check runs the file has arrived: awaiting review, never "not uploaded".
+        between.Missing.ShouldHaveSingleItem().State.ShouldBe(RequiredDocumentState.AwaitingReview);
         after.RequiredCount.ShouldBe(1);
         after.Missing.ShouldBeEmpty();
     }
@@ -1057,7 +1132,9 @@ public abstract class AppointmentDocumentsServiceFlowTests<TStartupModule>
         }
 
         result.DocumentName.ShouldBe("Joint Declaration Form");
-        result.Status.ShouldBe(DocumentStatus.Uploaded);
+        result.Status.ShouldBe(DocumentStatus.Scanning);
+        await RunWaitingChecksAsync();
+        (await ReloadAsync(result.Id)).Status.ShouldBe(DocumentStatus.Uploaded);
         Published<AppointmentDocumentUploadedEto>().ShouldHaveSingleItem().IsJointDeclaration.ShouldBeTrue();
     }
 
@@ -1216,13 +1293,19 @@ public abstract class AppointmentDocumentsServiceFlowTests<TStartupModule>
 
     // ------------------------------------------------------------------ malware scan (B11)
     //
-    // The scan runs inside the blob provider's save, so from this service it looks like the
-    // container's SaveAsync throwing. Each refusal fact has a clean counterpart in this class: a
-    // refusal test that never reached the save would pass whether or not anything refused.
+    // 2026-12-17: the scan runs in the background check, never in the upload request, so a refusal
+    // no longer reaches the caller: the upload is accepted and held, and the check decides. A virus
+    // blocks it (Quarantined); a scanner that is down leaves it waiting. Either way nothing is stored
+    // and nothing is announced. Each refusal fact has a clean counterpart in this class: a refusal
+    // test that never reached the scanner would pass whether or not anything refused.
 
-    private void RefuseEverySave(string code) =>
-        _blobs.SaveAsync(Arg.Any<string>(), Arg.Any<Stream>(), Arg.Any<bool>(), Arg.Any<CancellationToken>())
-            .ThrowsAsync(new BusinessException(code));
+    private void RefuseEveryScan(string code) =>
+        _scanner.Next = code == CaseEvaluationDomainErrorCodes.UploadScanUnavailable
+            ? () => throw new UploadScanUnavailableException("TEST: clamd down")
+            : () => UploadScanResult.Found("Eicar-Signature");
+
+    private static DocumentStatus StatusAfterRefusal(string code) =>
+        code == CaseEvaluationDomainErrorCodes.UploadScanUnavailable ? DocumentStatus.Scanning : DocumentStatus.Quarantined;
 
     private async Task<int> CountAppointmentDocumentsAsync()
     {
@@ -1236,17 +1319,17 @@ public abstract class AppointmentDocumentsServiceFlowTests<TStartupModule>
     [Theory]
     [InlineData(CaseEvaluationDomainErrorCodes.UploadRefused)]
     [InlineData(CaseEvaluationDomainErrorCodes.UploadScanUnavailable)]
-    public async Task An_upload_the_scan_refuses_reaches_the_caller_and_leaves_no_document(string code)
+    public async Task An_upload_the_scan_refuses_is_held_never_stored_and_never_announced(string code)
     {
-        RefuseEverySave(code);
-        var before = await CountAppointmentDocumentsAsync();
+        RefuseEveryScan(code);
+        AppointmentDocumentDto result = null!;
 
-        await AsStaff(async () =>
-            (await Should.ThrowAsync<BusinessException>(() => Upload(Pdf()))).Code.ShouldBe(code));
+        await AsStaff(async () => result = await Upload(Pdf()));
+        await RunWaitingChecksAsync();
 
-        (await CountAppointmentDocumentsAsync()).ShouldBe(before);
+        (await ReloadAsync(result.Id)).Status.ShouldBe(StatusAfterRefusal(code));
+        SavedBlobNames().ShouldBeEmpty();
         Published<AppointmentDocumentUploadedEto>().ShouldBeEmpty();
-        // Nothing was stored, so nothing is left for the compensating delete to remove.
         await _blobs.DidNotReceive().DeleteAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
     }
 
@@ -1256,6 +1339,7 @@ public abstract class AppointmentDocumentsServiceFlowTests<TStartupModule>
         var before = await CountAppointmentDocumentsAsync();
 
         await AsStaff(async () => await Upload(Pdf()));
+        await RunWaitingChecksAsync();
 
         (await CountAppointmentDocumentsAsync()).ShouldBe(before + 1);
         SavedBlobNames().ShouldHaveSingleItem();
@@ -1265,7 +1349,7 @@ public abstract class AppointmentDocumentsServiceFlowTests<TStartupModule>
     [Theory]
     [InlineData(CaseEvaluationDomainErrorCodes.UploadRefused)]
     [InlineData(CaseEvaluationDomainErrorCodes.UploadScanUnavailable)]
-    public async Task A_code_upload_the_scan_refuses_leaves_the_document_waiting_for_its_file(string code)
+    public async Task A_code_upload_the_scan_refuses_leaves_the_document_naming_no_file(string code)
     {
         // The anonymous upload-by-code path. The document row exists before the upload, so it is
         // inserted in its own unit of work: the refused upload must leave it exactly as it was.
@@ -1276,14 +1360,16 @@ public abstract class AppointmentDocumentsServiceFlowTests<TStartupModule>
             d.VerificationCode = verification;
             d.BlobName = "(pending-upload)";
         }));
-        RefuseEverySave(code);
+        RefuseEveryScan(code);
 
         await AsStaff(async () =>
-            (await Should.ThrowAsync<BusinessException>(() =>
-                    _documents.UploadByVerificationCodeAsync(document.Id, verification, "form.pdf", "application/pdf", 20, Pdf())))
-                .Code.ShouldBe(code));
+            await _documents.UploadByVerificationCodeAsync(document.Id, verification, "form.pdf", "application/pdf", 20, Pdf()));
+        await RunWaitingChecksAsync();
 
-        (await ReloadAsync(document.Id)).BlobName.ShouldBe("(pending-upload)");
+        var reloaded = await ReloadAsync(document.Id);
+        reloaded.BlobName.ShouldBe("(pending-upload)");
+        reloaded.Status.ShouldBe(StatusAfterRefusal(code));
+        SavedBlobNames().ShouldBeEmpty();
         Published<AppointmentDocumentUploadedEto>().ShouldBeEmpty();
     }
 }

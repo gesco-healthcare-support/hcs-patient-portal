@@ -50478,13 +50478,19 @@
         "Uploaded",
         "Accepted",
         "Rejected",
-        "Pending"
+        "Pending",
+        "Scanning",
+        "Quarantined",
+        "UploadLost"
       ],
       "enumValues": [
         1,
         2,
         3,
-        4
+        4,
+        5,
+        6,
+        7
       ],
       "genericArguments": null,
       "properties": null

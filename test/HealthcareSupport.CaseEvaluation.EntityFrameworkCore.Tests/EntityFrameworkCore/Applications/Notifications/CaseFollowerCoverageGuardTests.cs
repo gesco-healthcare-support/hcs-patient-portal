@@ -117,6 +117,9 @@ public class CaseFollowerCoverageGuardTests
         [typeof(CaseTrackerFeedAlertEmailHandler)] = "technical alert to the technical list only",
         [typeof(CaseTrackerMissingIntakesEmailHandler)] = "technical alert to the technical list only",
         [typeof(CaseTrackerPushFailedEmailHandler)] = "technical alert to the technical list only",
+        [typeof(DocumentScanStuckEmailHandler)] = "technical alert to the technical list only",
+        [typeof(DocumentUploadProblemEmailHandler)] =
+            "a blocked or lost upload: nothing was added to the case, so only the uploader (who uploads again) and the office are told",
     };
 
     [Fact]

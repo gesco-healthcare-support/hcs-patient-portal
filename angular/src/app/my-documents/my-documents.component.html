@@ -83,14 +83,17 @@
                       <div class="md__rej">Reason: {{ doc.rejectionReason }}</div>
                     }
                   </div>
-                  <button
-                    type="button"
-                    class="md__dl"
-                    [attr.aria-label]="'Download ' + (doc.fileName || 'document')"
-                    (click)="download(apt, doc)"
-                  >
-                    <app-icon name="download" [size]="16" />
-                  </button>
+                  <!-- 2026-12-17: nothing to download until the virus check clears the file. -->
+                  @if (!isNotCleared(doc.status)) {
+                    <button
+                      type="button"
+                      class="md__dl"
+                      [attr.aria-label]="'Download ' + (doc.fileName || 'document')"
+                      (click)="download(apt, doc)"
+                    >
+                      <app-icon name="download" [size]="16" />
+                    </button>
+                  }
                 </div>
               } @empty {
                 <p class="md__note">No documents match.</p>

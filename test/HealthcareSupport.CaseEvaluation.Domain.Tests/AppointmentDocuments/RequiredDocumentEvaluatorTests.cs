@@ -66,6 +66,30 @@ public class RequiredDocumentEvaluatorTests
         result.ShouldHaveSingleItem().State.ShouldBe(RequiredDocumentState.AwaitingReview);
     }
 
+    // 2026-12-17 (background virus check): a file still being checked has arrived, so the party is not
+    // told it is missing; a blocked or lost one must be uploaded again, so it is.
+    [Fact]
+    public void A_row_still_in_its_virus_check_means_AwaitingReview()
+    {
+        var result = RequiredDocumentEvaluator.Evaluate(
+            new[] { (DocA, "Medical Records") },
+            new (Guid?, DocumentStatus)[] { (DocA, DocumentStatus.Scanning) });
+
+        result.ShouldHaveSingleItem().State.ShouldBe(RequiredDocumentState.AwaitingReview);
+    }
+
+    [Theory]
+    [InlineData(DocumentStatus.Quarantined)]
+    [InlineData(DocumentStatus.UploadLost)]
+    public void A_row_the_virus_check_blocked_or_lost_means_NotUploaded(DocumentStatus status)
+    {
+        var result = RequiredDocumentEvaluator.Evaluate(
+            new[] { (DocA, "Medical Records") },
+            new (Guid?, DocumentStatus)[] { (DocA, status) });
+
+        result.ShouldHaveSingleItem().State.ShouldBe(RequiredDocumentState.NotUploaded);
+    }
+
     [Fact]
     public void Rejected_row_means_Rejected()
     {
