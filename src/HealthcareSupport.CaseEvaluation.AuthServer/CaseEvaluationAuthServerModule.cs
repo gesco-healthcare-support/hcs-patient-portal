@@ -383,6 +383,10 @@ public class CaseEvaluationAuthServerModule : AbpModule
             options.Applications["MVC"].Urls[AccountUrlNames.EmailConfirmation] = "Account/EmailConfirmation";
         });
 
+        // Keep this OFF. Background jobs run in the api only. Since 2026-12-17 that includes the
+        // upload virus check, whose held files live on the api's uploadstaging volume, which this
+        // container does not mount: a scan job running here would find no file and mark every
+        // waiting upload as lost.
         Configure<AbpBackgroundJobOptions>(options =>
         {
             options.IsJobExecutionEnabled = false;

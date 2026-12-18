@@ -68,6 +68,46 @@ public class ScanningMinioBlobProviderTests
     }
 
     [Fact]
+    public async Task A_file_the_background_check_already_scanned_is_stored_without_a_second_scan()
+    {
+        // 2026-12-17: DocumentScanProcessor hands over a file it has just scanned clean, wrapped in the
+        // internal PreScannedStream. Scanning a 2 GB file twice would double the check for nothing.
+        var provider = Provider();
+
+        await provider.SaveAsync(Args(new PreScannedStream(new MemoryStream(Bytes(32)))));
+
+        provider.Stored.Count.ShouldBe(1);
+        provider.Stored[0].ShouldBe(Bytes(32));
+        await _scanner.DidNotReceiveWithAnyArgs().ScanAsync(default!, default);
+    }
+
+    [Fact]
+    public async Task Any_stream_that_is_not_the_internal_marker_is_still_scanned()
+    {
+        // The counterpart: the skip is for PreScannedStream only. A caller outside Domain cannot
+        // construct one (internal sealed), and any other stream type -- even one wrapping a file --
+        // goes through the scan and is refused when the scanner refuses it.
+        _scanner.ScanAsync(Arg.Any<Stream>(), Arg.Any<CancellationToken>())
+            .Returns(UploadScanResult.Found("Test.Sig-1"));
+        var provider = Provider();
+
+        var ex = await Should.ThrowAsync<BusinessException>(() => provider.SaveAsync(Args(new BufferedStream(new MemoryStream(Bytes(32))))));
+
+        ex.Code.ShouldBe(CaseEvaluationDomainErrorCodes.UploadRefused);
+        provider.Stored.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void The_marker_type_cannot_be_made_outside_the_domain_assembly()
+    {
+        var type = typeof(PreScannedStream);
+
+        type.IsPublic.ShouldBeFalse();
+        type.IsSealed.ShouldBeTrue();
+        type.GetConstructors().ShouldBeEmpty(); // no public constructor
+    }
+
+    [Fact]
     public async Task An_unavailable_scanner_is_refused_and_nothing_is_stored()
     {
         _scanner.ScanAsync(Arg.Any<Stream>(), Arg.Any<CancellationToken>())

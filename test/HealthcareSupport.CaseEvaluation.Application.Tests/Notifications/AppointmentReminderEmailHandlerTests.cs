@@ -376,6 +376,36 @@ public class AppointmentReminderEmailHandlerTests
     }
 
     /// <summary>
+    /// 2026-12-17 (background virus check): a Joint Declaration the check blocked or lost is not on file,
+    /// so the reminder still asks for it; one still being checked has arrived, so it does not. The same
+    /// rule as the overdue job and the Panel QME strike list (<see cref="DocumentOnFile"/>).
+    /// </summary>
+    [Theory]
+    [InlineData(DocumentStatus.Quarantined, true)]
+    [InlineData(DocumentStatus.UploadLost, true)]
+    [InlineData(DocumentStatus.Scanning, false)]
+    public async Task HandleEventAsync_AJointDeclarationInTheVirusCheckCountsOnlyWhileItIsBeingChecked(
+        DocumentStatus status, bool expectListed)
+    {
+        var rig = new Rig();
+        var evt = ReminderEvent();
+        rig.Appointment = NewAppointment(CaseEvaluationSeedIds.AppointmentTypes.Ame);
+        rig.StoredDocuments.Add(JointDeclaration(evt.AppointmentId, status));
+
+        await rig.Build().HandleEventAsync(evt);
+
+        var block = OutstandingBlock(SingleSend(rig.BookerCc));
+        if (expectListed)
+        {
+            block.ShouldContain($"<li>{JointDeclarationItem}</li>");
+        }
+        else
+        {
+            block.ShouldBe(string.Empty);
+        }
+    }
+
+    /// <summary>
     /// The greeting falls back from the promoted attorney's name, to the booker's, to the patient's, to
     /// a neutral "there" -- so the email never renders "Hello ,".
     /// </summary>

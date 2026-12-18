@@ -116,7 +116,9 @@ describe('AppointmentDocumentsComponent replacing a rejected document', () => {
     expect(request.method).toBe('POST');
     expect(request.url).toBe('/api/app/appointments/appt-1/documents/doc-1/replace');
     expect((request.body as FormData).get('file')).toBeTruthy();
-    expect(toaster.success).toHaveBeenCalledWith('Replacement uploaded.');
+    expect(toaster.success).toHaveBeenCalledWith(
+      'Replacement uploaded. We are checking it for viruses; it will be ready shortly.',
+    );
     expect(service['getList']).toHaveBeenCalledWith('appt-1');
     expect(changed).toBe(1);
     expect(provided).toBe(1);

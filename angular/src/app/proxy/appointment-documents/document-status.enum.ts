@@ -5,6 +5,9 @@ export enum DocumentStatus {
   Accepted = 2,
   Rejected = 3,
   Pending = 4,
+  Scanning = 5,
+  Quarantined = 6,
+  UploadLost = 7,
 }
 
 export const documentStatusOptions = mapEnumToOptions(DocumentStatus);

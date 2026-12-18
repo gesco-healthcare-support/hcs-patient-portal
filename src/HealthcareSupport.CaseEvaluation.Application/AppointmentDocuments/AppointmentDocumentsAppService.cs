@@ -68,14 +68,13 @@ public class AppointmentDocumentsAppService : CaseEvaluationAppService, IAppoint
     private readonly IAuthorizationService _authorizationService;
     private readonly ILocalEventBus _localEventBus;
     private readonly IdentityUserManager _userManager;
-    private readonly IUnitOfWorkManager _unitOfWorkManager;
     // Issue #114 (2026-05-13) -- per-appointment access gate. Without it
     // any same-tenant external party with AppointmentDocuments.Default
     // could list / download documents on an appointment they were not a
     // party to (only the IMultiTenant filter applied, which scopes by
     // tenant, not by appointment-membership).
     private readonly AppointmentReadAccessGuard _readAccessGuard;
-    private readonly AppointmentChangedHandler _caseTrackerRePush;
+    private readonly DocumentScanQueue _scanQueue;
 
     public AppointmentDocumentsAppService(
         IRepository<AppointmentDocument, Guid> documentRepository,
@@ -91,9 +90,8 @@ public class AppointmentDocumentsAppService : CaseEvaluationAppService, IAppoint
         IAuthorizationService authorizationService,
         ILocalEventBus localEventBus,
         IdentityUserManager userManager,
-        IUnitOfWorkManager unitOfWorkManager,
         AppointmentReadAccessGuard readAccessGuard,
-        AppointmentChangedHandler caseTrackerRePush)
+        DocumentScanQueue scanQueue)
     {
         _documentRepository = documentRepository;
         _appointmentRepository = appointmentRepository;
@@ -108,49 +106,8 @@ public class AppointmentDocumentsAppService : CaseEvaluationAppService, IAppoint
         _authorizationService = authorizationService;
         _localEventBus = localEventBus;
         _userManager = userManager;
-        _unitOfWorkManager = unitOfWorkManager;
         _readAccessGuard = readAccessGuard;
-        _caseTrackerRePush = caseTrackerRePush;
-    }
-
-    /// <summary>
-    /// 2026-05-13 -- Blob save + UoW-rollback compensating delete.
-    /// Saves the blob to the configured container, then registers a
-    /// compensating delete on the current UnitOfWork's Failed event so
-    /// any subsequent entity-insert / -update / UoW-commit failure
-    /// triggers a best-effort blob cleanup. Required because once the
-    /// blob provider is MinIO (out-of-band from EF), the blob save no
-    /// longer shares the EF transaction the way DB-BLOB does, so a
-    /// failing entity write would otherwise leave an orphan object.
-    /// </summary>
-    private async Task SaveBlobWithRollbackAsync(string blobName, Stream content)
-    {
-        await _blobContainer.SaveAsync(blobName, content, overrideExisting: false);
-
-        var uow = _unitOfWorkManager.Current;
-        if (uow == null)
-        {
-            return;
-        }
-        uow.Failed += (_, _) =>
-        {
-            // Best-effort, sync-only: the Failed event is sync. Do not
-            // rethrow, so the cleanup never masks the original failure.
-            // The entity row is the source of truth; a delete that fails
-            // here leaves an orphaned object, and the warning is the only
-            // record of which one.
-            try
-            {
-                _blobContainer.DeleteAsync(blobName).GetAwaiter().GetResult();
-            }
-            catch (Exception ex)
-            {
-                Logger.LogWarning(
-                    ex,
-                    "AppointmentDocumentsAppService: compensating delete of blob {BlobName} failed after the unit of work rolled back; the object is orphaned.",
-                    blobName);
-            }
-        };
+        _scanQueue = scanQueue;
     }
 
     [Authorize(CaseEvaluationPermissions.AppointmentDocuments.Default)]
@@ -350,12 +307,12 @@ public class AppointmentDocumentsAppService : CaseEvaluationAppService, IAppoint
 
         var tenantSegment = _currentTenant.Id?.ToString("N") ?? "host";
         var blobName = $"{tenantSegment}/{appointmentId:N}/{Guid.NewGuid():N}";
-        await SaveBlobWithRollbackAsync(blobName, content);
 
         // W2-11: internal staff uploads land directly as Approved (matches
         // OLD's vInternalUser pre-set behaviour); external user uploads land
-        // as Uploaded pending office review.
-        var initialStatus = await IsInternalActorAsync()
+        // as Uploaded pending office review. 2026-12-17: they land there once the
+        // background virus check comes back clean; until then the row is Scanning.
+        var statusWhenClean = await IsInternalActorAsync()
             ? DocumentStatus.Accepted
             : DocumentStatus.Uploaded;
 
@@ -392,29 +349,15 @@ public class AppointmentDocumentsAppService : CaseEvaluationAppService, IAppoint
                     StringComparison.OrdinalIgnoreCase);
         }
         entity.IsPanelStrikeList = isPanelStrikeList || isStrikeListByLabel;
-        entity.Status = initialStatus;
-        if (initialStatus == DocumentStatus.Accepted)
-        {
-            entity.ResponsibleUserId = CurrentUser.Id;
-        }
+
+        // 2026-12-17: the file is held and checked in the background, and only a clean file reaches
+        // storage. The "document uploaded" notices and the Case Tracker re-push for a staff file are
+        // sent then, by DocumentScanProcessor, not here. The flags above are set first because the
+        // check copies them.
+        await _scanQueue.StageAsync(
+            entity, content, blobName, fileName.Trim(), contentType, fileSize,
+            CurrentUser.Id, statusWhenClean, isReplacement: false);
         await _documentRepository.UpdateAsync(entity);
-
-        // The re-push matters for a STAFF upload (see RePushIntakeAsync). A party upload lands Uploaded,
-        // which the intake does not list (only accepted documents are sent); this method does not track
-        // the appointment, so the content is unchanged and the content-keyed enqueue collapses onto the
-        // existing intake row. That document goes out as a document update when staff accept it.
-        await RePushIntakeAsync(appointmentId);
-
-        await _localEventBus.PublishAsync(new AppointmentDocumentUploadedEto
-        {
-            AppointmentId = appointmentId,
-            AppointmentDocumentId = entity.Id,
-            TenantId = _currentTenant.Id,
-            IsAdHoc = true,
-            IsJointDeclaration = false,
-            UploadedByUserId = CurrentUser.Id,
-            OccurredAt = DateTime.UtcNow,
-        });
 
         return ObjectMapper.Map<AppointmentDocument, AppointmentDocumentDto>(entity);
     }
@@ -452,23 +395,9 @@ public class AppointmentDocumentsAppService : CaseEvaluationAppService, IAppoint
         DocumentUploadGate.EnsureAppointmentApprovedAndNotPastDueDate(appointment);
         DocumentUploadGate.EnsureNotImmutable(document, isInternal);
 
-        await OverwriteUploadedFileAsync(document, fileName, contentType, fileSize, content, isInternal);
-        if (isInternal)
-        {
-            // A staff file lands Accepted. See RePushIntakeAsync.
-            await RePushIntakeAsync(appointment.Id);
-        }
-
-        await _localEventBus.PublishAsync(new AppointmentDocumentUploadedEto
-        {
-            AppointmentId = appointment.Id,
-            AppointmentDocumentId = document.Id,
-            TenantId = _currentTenant.Id,
-            IsAdHoc = false,
-            IsJointDeclaration = false,
-            UploadedByUserId = CurrentUser.Id,
-            OccurredAt = DateTime.UtcNow,
-        });
+        // 2026-12-17: held for the background virus check. A staff file still lands Accepted, and the
+        // Case Tracker re-push and the "document uploaded" notices follow, once the check is clean.
+        await OverwriteUploadedFileAsync(document, fileName, contentType, fileSize, content, isInternal, CurrentUser.Id);
 
         return ObjectMapper.Map<AppointmentDocument, AppointmentDocumentDto>(document);
     }
@@ -505,24 +434,10 @@ public class AppointmentDocumentsAppService : CaseEvaluationAppService, IAppoint
         DocumentUploadGate.EnsureAppointmentApprovedAndNotPastDueDate(appointment);
         var isInternal = await IsInternalActorAsync();
 
-        await OverwriteUploadedFileAsync(document, fileName, contentType, fileSize, content, isInternal);
-        if (isInternal)
-        {
-            // A staff replacement lands Accepted. The Case Tracker was sent a removal when this file
-            // was rejected, so this intake is what brings the document back. See RePushIntakeAsync.
-            await RePushIntakeAsync(appointment.Id);
-        }
-
-        await _localEventBus.PublishAsync(new AppointmentDocumentUploadedEto
-        {
-            AppointmentId = appointment.Id,
-            AppointmentDocumentId = document.Id,
-            TenantId = _currentTenant.Id,
-            IsAdHoc = document.IsAdHoc,
-            IsJointDeclaration = document.IsJointDeclaration,
-            UploadedByUserId = CurrentUser.Id,
-            OccurredAt = DateTime.UtcNow,
-        });
+        // 2026-12-17: held for the background virus check. A staff replacement still lands Accepted,
+        // and the intake re-push that brings the document back to the Case Tracker (it was sent a
+        // removal when the file was rejected) follows once the check is clean.
+        await OverwriteUploadedFileAsync(document, fileName, contentType, fileSize, content, isInternal, CurrentUser.Id);
 
         return ObjectMapper.Map<AppointmentDocument, AppointmentDocumentDto>(document);
     }
@@ -578,7 +493,6 @@ public class AppointmentDocumentsAppService : CaseEvaluationAppService, IAppoint
 
         var tenantSegment = _currentTenant.Id?.ToString("N") ?? "host";
         var blobName = $"{tenantSegment}/{appointmentId:N}/{Guid.NewGuid():N}";
-        await SaveBlobWithRollbackAsync(blobName, content);
 
         var entity = await _documentManager.CreateAsync(
             tenantId: _currentTenant.Id,
@@ -593,19 +507,13 @@ public class AppointmentDocumentsAppService : CaseEvaluationAppService, IAppoint
             uploadedByUserId: CurrentUser.Id ?? Guid.Empty);
 
         entity.IsJointDeclaration = true;
-        entity.Status = DocumentStatus.Uploaded; // attorney uploader; never internal here
-        await _documentRepository.UpdateAsync(entity);
 
-        await _localEventBus.PublishAsync(new AppointmentDocumentUploadedEto
-        {
-            AppointmentId = appointmentId,
-            AppointmentDocumentId = entity.Id,
-            TenantId = _currentTenant.Id,
-            IsAdHoc = false,
-            IsJointDeclaration = true,
-            UploadedByUserId = CurrentUser.Id,
-            OccurredAt = DateTime.UtcNow,
-        });
+        // 2026-12-17: held for the background virus check; it lands Uploaded (attorney uploader, never
+        // internal here) and the "joint declaration uploaded" notice goes out once the check is clean.
+        await _scanQueue.StageAsync(
+            entity, content, blobName, fileName.Trim(), contentType, fileSize,
+            CurrentUser.Id, DocumentStatus.Uploaded, isReplacement: false);
+        await _documentRepository.UpdateAsync(entity);
 
         return ObjectMapper.Map<AppointmentDocument, AppointmentDocumentDto>(entity);
     }
@@ -641,67 +549,27 @@ public class AppointmentDocumentsAppService : CaseEvaluationAppService, IAppoint
 
         // Anonymous = external by definition; never internal. Like every replace path, this keeps
         // the previous file and records it (see OverwriteUploadedFileAsync).
+        // The emailed link is anonymous by definition: the upload is recorded and announced with no
+        // uploader, as before the background check (the "uploaded" email then goes to the patient).
         await OverwriteUploadedFileAsync(
-            document, fileName, contentType, fileSize, content, isInternalUser: false);
-
-        await _localEventBus.PublishAsync(new AppointmentDocumentUploadedEto
-        {
-            AppointmentId = appointment.Id,
-            AppointmentDocumentId = document.Id,
-            TenantId = _currentTenant.Id,
-            IsAdHoc = false,
-            IsJointDeclaration = document.IsJointDeclaration,
-            UploadedByUserId = null, // anonymous
-            OccurredAt = DateTime.UtcNow,
-        });
+            document, fileName, contentType, fileSize, content, isInternalUser: false, uploadedByUserId: null);
 
         return ObjectMapper.Map<AppointmentDocument, AppointmentDocumentDto>(document);
     }
 
     /// <summary>
-    /// Queues the appointment's Case Tracker intake, whose payload lists the accepted documents.
+    /// Shared file-upload path for the package-doc, replace and verification-code uploads. Validates
+    /// the file and HOLDS it for the background virus check; the document is marked Scanning.
     ///
-    /// <para>A STAFF file lands Accepted and raises no accept event (that event belongs to the review
-    /// step, and its other listeners send "document accepted" mail), so this intake is the only way the
-    /// Case Tracker hears of it. Do not rely on ABP's navigation event for the document row: the
-    /// upload path disables change tracking, and with tracking on it is an option, not a contract.
-    /// The appointment-changed handler applies the publish rules and the packet settle gate, and the
-    /// content-keyed enqueue collapses a rebuild that changed nothing.</para>
+    /// <para>2026-12-17 (large uploads): everything that used to happen here once the file was stored
+    /// now happens in <see cref="DocumentScanProcessor"/> when the check is clean, in one unit of work:
+    /// store the file, record the file it replaces (<see cref="AppointmentDocumentVersion"/>), overwrite
+    /// the document's file metadata, set the status (Uploaded for external, Accepted for internal) and
+    /// clear <see cref="AppointmentDocument.RejectionReason"/> (the version row keeps it). A blocked or
+    /// lost replacement therefore never points the row at a file that was not stored.</para>
     ///
-    /// <para>Saves first: the handler's reads must see the document as just written.</para>
-    /// </summary>
-    private async Task RePushIntakeAsync(Guid appointmentId)
-    {
-        await CurrentUnitOfWork!.SaveChangesAsync();
-        var appointment = await _appointmentRepository.FindAsync(appointmentId);
-        if (appointment != null)
-        {
-            await _caseTrackerRePush.HandleEventAsync(new EntityUpdatedEventData<Appointment>(appointment));
-        }
-    }
-
-    /// <summary>
-    /// Shared file-upload + entity-update path for package-doc and
-    /// verification-code upload paths. Saves the blob, records the file it
-    /// replaces, overwrites the document's file metadata, sets status
-    /// (Uploaded for external, Accepted for internal), clears
-    /// <see cref="AppointmentDocument.RejectionReason"/> (re-upload after
-    /// rejection wipes the prior reason; the version row keeps it).
-    ///
-    /// <para>THE REPLACED FILE IS NEVER DELETED (2026-10-12). Documents are kept
-    /// seven years, and the Case Tracker may already hold the old object key
-    /// (see DeleteAsync, Part 2 2026-07-28). The signed-in package path used to
-    /// delete it, and did so BEFORE the unit of work committed: when the commit
-    /// then failed, the compensating delete removed the new file too and the
-    /// rolled-back row still named the old one, which was gone -- a failed
-    /// upload could destroy the only copy. Keeping the file and writing an
-    /// <see cref="AppointmentDocumentVersion"/> in the same unit of work closes
-    /// both: a failed commit rolls the record back and removes only the new file.</para>
-    ///
-    /// <para>ORDER IS LOAD-BEARING: store first, then record and reassign. The
-    /// upload scanner refuses inside the store, and when it does nothing below
-    /// runs -- no version row, and no document row naming a file that was never
-    /// stored.</para>
+    /// <para>THE REPLACED FILE IS NEVER DELETED (2026-10-12). Documents are kept seven years, and the
+    /// Case Tracker may already hold the old object key (see DeleteAsync, Part 2 2026-07-28).</para>
     /// </summary>
     private async Task OverwriteUploadedFileAsync(
         AppointmentDocument document,
@@ -709,7 +577,8 @@ public class AppointmentDocumentsAppService : CaseEvaluationAppService, IAppoint
         string? contentType,
         long fileSize,
         Stream content,
-        bool isInternalUser)
+        bool isInternalUser,
+        Guid? uploadedByUserId)
     {
         if (string.IsNullOrWhiteSpace(fileName))
         {
@@ -725,25 +594,15 @@ public class AppointmentDocumentsAppService : CaseEvaluationAppService, IAppoint
 
         var tenantSegment = _currentTenant.Id?.ToString("N") ?? "host";
         var newBlobName = $"{tenantSegment}/{document.AppointmentId:N}/{Guid.NewGuid():N}";
-        await SaveBlobWithRollbackAsync(newBlobName, content);
 
-        // Reads the document's CURRENT file fields, so it must run before they are overwritten.
-        // A queued row's placeholder is not a file and records nothing.
-        await _documentManager.RecordReplacedFileAsync(document, CurrentUser.Id);
-
-        document.BlobName = newBlobName;
-        document.FileName = fileName.Trim();
-        document.ContentType = contentType;
-        document.FileSize = fileSize;
-        document.UploadedByUserId = CurrentUser.Id ?? Guid.Empty;
-        document.RejectionReason = null;
-        document.RejectedByUserId = null;
-        document.Status = isInternalUser ? DocumentStatus.Accepted : DocumentStatus.Uploaded;
-        if (isInternalUser)
-        {
-            document.ResponsibleUserId = CurrentUser.Id;
-            document.VerificationCode = null;
-        }
+        // 2026-12-17: the new file is held for the background virus check. The document keeps its
+        // current file (and the version record, the field overwrite and the new status all happen
+        // in DocumentScanProcessor) until the check is clean, so a blocked or lost replacement never
+        // points the row at a file that was not stored.
+        await _scanQueue.StageAsync(
+            document, content, newBlobName, fileName.Trim(), contentType, fileSize,
+            uploadedByUserId, isInternalUser ? DocumentStatus.Accepted : DocumentStatus.Uploaded,
+            isReplacement: true);
         await _documentRepository.UpdateAsync(document);
     }
 
@@ -780,6 +639,9 @@ public class AppointmentDocumentsAppService : CaseEvaluationAppService, IAppoint
         {
             throw new BusinessException(CaseEvaluationDomainErrorCodes.DocumentNotUploadedYet);
         }
+        // 2026-12-17: a file still in, blocked by, or lost before its virus check is never served.
+        // For a replacement the stored previous file exists, but the row now stands for the new one.
+        DocumentUploadGate.EnsureFileChecked(entity);
         // Recorded before the file is opened, so a failed log write leaves no open stream behind.
         await PhiAccessRecorder.RecordAsync(PhiAccessAction.DocumentDownloaded,
             new PhiAccessTarget(null, entity.AppointmentId, entity.Id));
@@ -840,6 +702,8 @@ public class AppointmentDocumentsAppService : CaseEvaluationAppService, IAppoint
         // and internal callers pass the gate unconditionally, but we
         // still call it so the surface is uniform.
         await _readAccessGuard.EnsureCanReadAsync(entity.AppointmentId);
+        // 2026-12-17: nothing can be accepted before its virus check is clean.
+        DocumentUploadGate.EnsureFileChecked(entity);
         entity.Status = DocumentStatus.Accepted;
         // An accepted document is final for external parties; retire the emailed upload link.
         entity.VerificationCode = null;
@@ -877,6 +741,9 @@ public class AppointmentDocumentsAppService : CaseEvaluationAppService, IAppoint
         // Issue #114 (2026-05-13): see ApproveAsync — internal-only via
         // permission, gate kept for uniformity.
         await _readAccessGuard.EnsureCanReadAsync(entity.AppointmentId);
+        // 2026-12-17: a file still being checked, blocked or lost has its own outcome; rejecting it
+        // would hide that from the uploader.
+        DocumentUploadGate.EnsureFileChecked(entity);
         entity.Status = DocumentStatus.Rejected;
         entity.RejectionReason = input.Reason.Trim();
         entity.RejectedByUserId = CurrentUser.Id;

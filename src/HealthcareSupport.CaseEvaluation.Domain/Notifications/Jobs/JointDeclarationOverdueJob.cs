@@ -133,10 +133,11 @@ public class JointDeclarationOverdueJob : ITransientDependency
             {
                 continue;
             }
+            // 2026-12-17: one rule with the reminder and the strike-list gate (DocumentOnFile): a
+            // rejected, blocked or lost form is not on file, so it does not hide the overdue flag.
             var hasJdf = documentQueryable
-                .Any(d => d.AppointmentId == candidate.Id &&
-                          d.IsJointDeclaration &&
-                          d.Status != DocumentStatus.Rejected);
+                .Where(DocumentOnFile.Predicate)
+                .Any(d => d.AppointmentId == candidate.Id && d.IsJointDeclaration);
             if (hasJdf)
             {
                 continue;

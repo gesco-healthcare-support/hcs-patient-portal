@@ -694,6 +694,30 @@ public static class CaseEvaluationDomainErrorCodes
         "CaseEvaluation:Document.NotUploadedYet";
 
     /// <summary>
+    /// 2026-12-17 (large uploads) -- the file is held for its background virus check, so it cannot be
+    /// downloaded, accepted or rejected yet. Mapped to 409: try again in a few minutes. Localization key
+    /// <c>CaseEvaluation:Document.StillBeingChecked</c>.
+    /// </summary>
+    public const string DocumentStillBeingChecked =
+        "CaseEvaluation:Document.StillBeingChecked";
+
+    /// <summary>
+    /// 2026-12-17 -- the virus check blocked this file (a virus, or too complex to check fully). It
+    /// never reached storage and can only be replaced. Mapped to 409. Localization key
+    /// <c>CaseEvaluation:Document.BlockedByVirusCheck</c>.
+    /// </summary>
+    public const string DocumentBlockedByVirusCheck =
+        "CaseEvaluation:Document.BlockedByVirusCheck";
+
+    /// <summary>
+    /// 2026-12-17 -- the held file was lost before its virus check (a disk fault on our side, never a
+    /// virus). It can only be uploaded again. Mapped to 409. Localization key
+    /// <c>CaseEvaluation:Document.UploadLost</c>.
+    /// </summary>
+    public const string DocumentUploadLost =
+        "CaseEvaluation:Document.UploadLost";
+
+    /// <summary>
     /// Phase 14 (2026-05-04) -- raised by
     /// <c>DocumentUploadGate.EnsureVerificationCodeMatches</c> when
     /// the supplied verification code does not match the document's

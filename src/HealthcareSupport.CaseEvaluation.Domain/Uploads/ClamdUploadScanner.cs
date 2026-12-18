@@ -44,7 +44,14 @@ public class ClamdUploadScanner : IUploadScanner, ITransientDependency
         _options = options.Value;
     }
 
-    public async Task<UploadScanResult> ScanAsync(Stream content, CancellationToken cancellationToken = default)
+    public Task<UploadScanResult> ScanAsync(Stream content, CancellationToken cancellationToken = default) =>
+        ScanAsync(content, TimeSpan.FromSeconds(_options.TimeoutSeconds), cancellationToken);
+
+    /// <summary>
+    /// The background check of a large file passes a budget sized to the file
+    /// (<c>DocumentScanConsts.ScanTimeoutFor</c>); a request-time scan keeps <c>Clamd:TimeoutSeconds</c>.
+    /// </summary>
+    public async Task<UploadScanResult> ScanAsync(Stream content, TimeSpan timeout, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(_options.Host))
         {
@@ -52,8 +59,8 @@ public class ClamdUploadScanner : IUploadScanner, ITransientDependency
         }
 
         var startPosition = content.CanSeek ? content.Position : (long?)null;
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(_options.TimeoutSeconds));
-        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);
+        using var timeoutSource = new CancellationTokenSource(timeout);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutSource.Token);
 
         try
         {
@@ -63,7 +70,7 @@ public class ClamdUploadScanner : IUploadScanner, ITransientDependency
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
             throw new UploadScanUnavailableException(
-                $"clamd gave no verdict within {_options.TimeoutSeconds} seconds.");
+                $"clamd gave no verdict within {timeout.TotalSeconds:0} seconds.");
         }
         catch (Exception ex) when (ex is SocketException or IOException)
         {

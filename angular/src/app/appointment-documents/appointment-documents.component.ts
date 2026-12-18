@@ -6,6 +6,7 @@ import {
   HostListener,
   Input,
   OnChanges,
+  OnDestroy,
   Output,
   SimpleChanges,
   ViewChild,
@@ -26,6 +27,14 @@ import { RequiredDocumentState } from '../proxy/appointment-documents/required-d
 import { LookupDto } from '../proxy/shared/models';
 import { DocumentStatus } from '../proxy/appointment-documents/document-status.enum';
 import { AppointmentDocumentUrls } from './appointment-document-urls';
+import {
+  canBeReplaced,
+  isBeingChecked,
+  isNotCleared,
+  scanStatusBadgeClass,
+  scanStatusLabel,
+  scanStatusNote,
+} from './document-scan-status';
 import { FileDropZoneDirective } from './file-drop-zone.directive';
 import { PacificDatePipe } from '../shared/pipes/pacific-date.pipe';
 import {
@@ -39,6 +48,19 @@ import {
  * shows the same text (QA item J -- avoids two identical "Panel Strike List" badges).
  */
 const PANEL_STRIKE_LIST_LABEL = 'Panel Strike List';
+
+/**
+ * 2026-12-17: while any row is "Checking for viruses" the list refreshes itself on this interval,
+ * so the reader sees it become ready (or blocked) without reloading the page.
+ */
+export const SCAN_POLL_INTERVAL_MS = 10_000;
+
+/**
+ * And stops after this long, so a panel left open on a stuck check does not poll for ever. The
+ * row then keeps its "Checking for viruses" note; reloading the page shows the latest state.
+ * The server alerts the technical team itself when a check waits over an hour.
+ */
+export const SCAN_POLL_MAX_MS = 30 * 60_000;
 
 /**
  * W1-3 + W2-11 appointment-documents UI. Embedded inside appointment-view
@@ -106,7 +128,7 @@ const PANEL_STRIKE_LIST_LABEL = 'Panel Strike List';
     `,
   ],
 })
-export class AppointmentDocumentsComponent implements OnChanges {
+export class AppointmentDocumentsComponent implements OnChanges, OnDestroy {
   @Input() appointmentId: string | null = null;
   @Output() readonly documentsChanged = new EventEmitter<void>();
   /**
@@ -163,6 +185,13 @@ export class AppointmentDocumentsComponent implements OnChanges {
 
   // PR3 missing-required indicator. Null until loaded / on error (then hidden).
   requiredStatus: MissingRequiredDocumentsResultDto | null = null;
+
+  readonly isNotCleared = isNotCleared;
+  readonly canBeReplaced = canBeReplaced;
+  readonly scanStatusNote = scanStatusNote;
+
+  private pollTimer: ReturnType<typeof setTimeout> | null = null;
+  private pollStartedAt: number | null = null;
 
   rejectingDoc: AppointmentDocumentDto | null = null;
   rejectionReason = '';
@@ -251,6 +280,7 @@ export class AppointmentDocumentsComponent implements OnChanges {
 
   ngOnChanges(changes: SimpleChanges): void {
     if (changes['appointmentId'] && this.appointmentId) {
+      this.stopPolling();
       this.refresh();
       this.loadDocumentTypeOptions();
     }
@@ -283,21 +313,67 @@ export class AppointmentDocumentsComponent implements OnChanges {
       });
   }
 
-  refresh(): void {
+  ngOnDestroy(): void {
+    this.stopPolling();
+  }
+
+  /**
+   * Reloads the list and the required-documents indicator. A quiet refresh (the "checking for
+   * viruses" poll) leaves the loading flag alone, so the list does not blink every 10 seconds.
+   */
+  refresh(quiet = false): void {
     if (!this.appointmentId) {
       return;
     }
-    this.isLoading = true;
+    if (!quiet) {
+      this.isLoading = true;
+    }
+    const wasChecking = this.documents.some((d) => isBeingChecked(d.status));
     this.service.getList(this.appointmentId).subscribe({
       next: (rows) => {
         this.documents = rows ?? [];
         this.isLoading = false;
+        const stillChecking = this.documents.some((d) => isBeingChecked(d.status));
+        if (quiet && wasChecking && !stillChecking) {
+          // A check finished: a staff upload may now be accepted, so the parent's packet panel
+          // and required-documents state can change.
+          this.documentsChanged.emit();
+        }
+        this.schedulePoll(stillChecking);
       },
       error: () => {
         this.isLoading = false;
+        // A failed poll is not the end of the check: try again on the next tick.
+        this.schedulePoll(quiet);
       },
     });
     this.loadMissingRequired();
+  }
+
+  /** Arms the next quiet refresh while something is being checked; stops otherwise. */
+  private schedulePoll(keepGoing: boolean): void {
+    if (this.pollTimer !== null) {
+      clearTimeout(this.pollTimer);
+      this.pollTimer = null;
+    }
+    if (!keepGoing) {
+      this.pollStartedAt = null;
+      return;
+    }
+    const now = Date.now();
+    this.pollStartedAt ??= now;
+    if (now - this.pollStartedAt >= SCAN_POLL_MAX_MS) {
+      this.pollStartedAt = null;
+      return;
+    }
+    this.pollTimer = setTimeout(() => {
+      this.pollTimer = null;
+      this.refresh(true);
+    }, SCAN_POLL_INTERVAL_MS);
+  }
+
+  private stopPolling(): void {
+    this.schedulePoll(false);
   }
 
   // Outstanding required documents for the indicator. Reloaded with the list so
@@ -395,7 +471,9 @@ export class AppointmentDocumentsComponent implements OnChanges {
       )
       .subscribe({
         next: () => {
-          this.toaster.success('Document uploaded.');
+          this.toaster.success(
+            'Document uploaded. We are checking it for viruses; it will be ready shortly.',
+          );
           this.documentName = '';
           this.isDocumentNameAutoDerived = false;
           this.selectedFile = null;
@@ -469,7 +547,9 @@ export class AppointmentDocumentsComponent implements OnChanges {
       )
       .subscribe({
         next: () => {
-          this.toaster.success('Replacement uploaded.');
+          this.toaster.success(
+            'Replacement uploaded. We are checking it for viruses; it will be ready shortly.',
+          );
           this.replacingDoc = null;
           this.refresh();
           this.documentsChanged.emit();
@@ -482,7 +562,8 @@ export class AppointmentDocumentsComponent implements OnChanges {
   }
 
   download(doc: AppointmentDocumentDto): void {
-    if (!this.appointmentId || !doc.id) {
+    // A file still being checked, blocked or lost has nothing to download (the server says so too).
+    if (!this.appointmentId || !doc.id || isNotCleared(doc.status)) {
       return;
     }
     const url = this.urls.build(this.appointmentId, doc.id);
@@ -534,7 +615,7 @@ export class AppointmentDocumentsComponent implements OnChanges {
     if (!this.appointmentId || !this.canApprove) {
       return;
     }
-    if (!doc.id) {
+    if (!doc.id || isNotCleared(doc.status)) {
       return;
     }
     this.service.approve(this.appointmentId, doc.id).subscribe({
@@ -549,7 +630,7 @@ export class AppointmentDocumentsComponent implements OnChanges {
   }
 
   openRejectModal(doc: AppointmentDocumentDto): void {
-    if (!this.canApprove) {
+    if (!this.canApprove || isNotCleared(doc.status)) {
       return;
     }
     this.rejectingDoc = doc;
@@ -629,6 +710,10 @@ export class AppointmentDocumentsComponent implements OnChanges {
   }
 
   statusLabel(status: DocumentStatus): string {
+    const scanLabel = scanStatusLabel(status);
+    if (scanLabel) {
+      return scanLabel;
+    }
     switch (status) {
       case DocumentStatus.Accepted:
         return 'Approved';
@@ -640,6 +725,10 @@ export class AppointmentDocumentsComponent implements OnChanges {
   }
 
   statusBadgeClass(status: DocumentStatus): string {
+    const scanClass = scanStatusBadgeClass(status);
+    if (scanClass) {
+      return scanClass;
+    }
     switch (status) {
       case DocumentStatus.Accepted:
         return 'bg-success';

@@ -188,12 +188,22 @@ public static class AppointmentChangeActionLabeler
         {
             return "Document removed";
         }
+        var status = Find(change, "Status");
+
+        // 2026-12-17 (background virus check): the moves into and out of the check are the check's own,
+        // not a staff review. Checked first: when the check ends clean it also swaps the stored file and
+        // sets Accepted, which must not read as "Document accepted" or "Document replaced".
+        var scanLabel = ScanLabel(status);
+        if (scanLabel != null)
+        {
+            return scanLabel;
+        }
+
         // A replace swaps the stored file (and resets the status), so it is checked before the status.
         if (change.Properties.Any(p => p.PropertyName is "BlobName" or "FileName" or "FileSize"))
         {
             return "Document replaced";
         }
-        var status = Find(change, "Status");
         if (status != null && TryEnum<DocumentStatus>(Norm(status.NewValue), out var next))
         {
             if (next == DocumentStatus.Accepted)
@@ -206,6 +216,29 @@ public static class AppointmentChangeActionLabeler
             }
         }
         return "Document updated";
+    }
+
+    /// <summary>The label for a move into or out of the virus check, or null when the change is neither.</summary>
+    private static string? ScanLabel(RawPropertyChange? status)
+    {
+        if (status == null || !TryEnum<DocumentStatus>(Norm(status.NewValue), out var next))
+        {
+            return null;
+        }
+        if (next == DocumentStatus.Scanning)
+        {
+            return "File received, checking for viruses";
+        }
+        if (!TryEnum<DocumentStatus>(Norm(status.OriginalValue), out var previous) || previous != DocumentStatus.Scanning)
+        {
+            return null;
+        }
+        return next switch
+        {
+            DocumentStatus.Quarantined => "Blocked by the virus check",
+            DocumentStatus.UploadLost => "Upload lost before its virus check",
+            _ => "Virus check passed",
+        };
     }
 
     private static string InfoRequestLabel(RawEntityChange change, bool created, bool removed)

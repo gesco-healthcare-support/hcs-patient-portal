@@ -14,8 +14,15 @@ public sealed record MissingRequiredDocument(Guid DocumentId, string Name, Requi
 /// (<c>AppointmentDocument.SourceDocumentId</c>) AND is
 /// <see cref="DocumentStatus.Accepted"/>. Otherwise it is reported in the
 /// most-actionable state among its rows: <see cref="RequiredDocumentState.AwaitingReview"/>
-/// (an Uploaded row) before <see cref="RequiredDocumentState.Rejected"/> before
-/// <see cref="RequiredDocumentState.NotUploaded"/> (only Pending rows, or none).
+/// (an Uploaded row, or one still in its virus check) before
+/// <see cref="RequiredDocumentState.Rejected"/> before
+/// <see cref="RequiredDocumentState.NotUploaded"/> (only Pending rows, rows the virus check blocked or
+/// lost, or none).
+///
+/// 2026-12-17: a row still being checked (<see cref="DocumentStatus.Scanning"/>) is AwaitingReview: the
+/// file has arrived, so telling the party it is missing would be wrong. A blocked or lost row
+/// (<see cref="DocumentStatus.Quarantined"/>, <see cref="DocumentStatus.UploadLost"/>) stays
+/// NotUploaded, because the party must upload it again.
 ///
 /// Kept dependency-free (primitive inputs, no entities) so it is unit-testable
 /// without a database, and so the AppService can feed it a union of the active
@@ -52,7 +59,8 @@ public static class RequiredDocumentEvaluator
             // Uploaded wins over Rejected: a document re-uploaded after a rejection
             // is awaiting review, not still rejected. Order is load-bearing.
             RequiredDocumentState state;
-            if (statuses?.Contains(DocumentStatus.Uploaded) == true)
+            if (statuses?.Contains(DocumentStatus.Uploaded) == true
+                || statuses?.Contains(DocumentStatus.Scanning) == true)
             {
                 state = RequiredDocumentState.AwaitingReview;
             }

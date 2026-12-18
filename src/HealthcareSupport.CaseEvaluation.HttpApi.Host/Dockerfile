@@ -143,6 +143,9 @@ COPY --from=build --chown=app:app /app/publish .
 # failed sink -- it drops the log line -- so getting this wrong produces a
 # container that runs perfectly and silently writes no logs at all.
 RUN mkdir -p /app/Logs && chown app:app /app/Logs
+# `upload-staging/` (2026-12-17) is where uploads wait for their background virus check; the
+# uploadstaging named volume mounts here and takes this ownership from the image.
+RUN mkdir -p /app/upload-staging && chown app:app /app/upload-staging
 USER app
 
 # Do NOT add empty-stub source dirs: ABP's ReplaceEmbeddedByPhysical fully

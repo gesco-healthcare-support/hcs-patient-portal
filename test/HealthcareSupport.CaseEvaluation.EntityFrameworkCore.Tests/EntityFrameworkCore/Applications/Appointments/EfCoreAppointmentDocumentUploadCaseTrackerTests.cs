@@ -14,6 +14,7 @@ using HealthcareSupport.CaseEvaluation.Patients;
 using HealthcareSupport.CaseEvaluation.Permissions;
 using HealthcareSupport.CaseEvaluation.Security;
 using HealthcareSupport.CaseEvaluation.TestData;
+using HealthcareSupport.CaseEvaluation.Uploads;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -66,6 +67,10 @@ public class EfCoreAppointmentDocumentUploadCaseTrackerTests
     {
         services.Replace(ServiceDescriptor.Singleton<INotificationDispatcher>(new NotificationRecorder()));
         services.Replace(ServiceDescriptor.Singleton(Substitute.For<IBlobContainer<AppointmentDocumentsContainer>>()));
+        // 2026-12-17: uploads are virus-checked in the background, and the Case Tracker hears of a staff
+        // file only once its check is clean. These tests run the queued check with a scanner that says
+        // clean (RunQueuedScansAsync), so what they pin is unchanged: the outcome after the check.
+        services.Replace(ServiceDescriptor.Singleton<IUploadScanner>(new CleanScanner()));
         services.Replace(ServiceDescriptor.Singleton<IAuthorizationService>(sp => _approvePermission.Attach(sp)));
         services.Replace(ServiceDescriptor.Singleton<IAbpAuthorizationService>(sp => _approvePermission.Attach(sp)));
     }
@@ -129,6 +134,7 @@ public class EfCoreAppointmentDocumentUploadCaseTrackerTests
             using var stream = new System.IO.MemoryStream(bytes);
             await _documents.UploadStreamAsync(id, fileName, fileName, "application/pdf", bytes.Length, stream);
         }
+        await RunQueuedScansAsync();
 
         var intakes = await InOfficeAsync(async () =>
             (await _outbox.GetListAsync()).Where(r => r.AppointmentId == id && r.MessageType == IntegrationMessageType.Intake).ToList());
@@ -236,6 +242,13 @@ public class EfCoreAppointmentDocumentUploadCaseTrackerTests
         }
     }
 
+    /// <summary>Says clean to everything; a substitute cannot stand in for the interface's default member.</summary>
+    private sealed class CleanScanner : IUploadScanner
+    {
+        public Task<UploadScanResult> ScanAsync(System.IO.Stream content, System.Threading.CancellationToken cancellationToken = default) =>
+            Task.FromResult(UploadScanResult.Clean);
+    }
+
     public enum StaffPath
     {
         FillPlaceholder,
@@ -255,6 +268,28 @@ public class EfCoreAppointmentDocumentUploadCaseTrackerTests
             else
             {
                 await _documents.ReplaceRejectedDocumentAsync(documentId, fileName, "application/pdf", bytes.Length, stream);
+            }
+        }
+
+        await RunQueuedScansAsync();
+    }
+
+    /// <summary>
+    /// Runs every waiting virus check the way the background job does, in the office, and requires each
+    /// to come back clean (the scanner here always says clean).
+    /// </summary>
+    private async Task RunQueuedScansAsync()
+    {
+        var processor = GetRequiredService<DocumentScanProcessor>();
+        var scans = GetRequiredService<IRepository<AppointmentDocumentScan, Guid>>();
+        var waiting = await InOfficeAsync(async () =>
+            (await scans.GetListAsync(s => s.State == DocumentScanState.Queued)).Select(s => s.Id).ToList());
+        waiting.ShouldNotBeEmpty("the upload queued its virus check");
+        using (_currentTenant.Change(TenantsTestData.TenantARef))
+        {
+            foreach (var scanId in waiting)
+            {
+                (await processor.ProcessAsync(scanId)).ShouldBe(DocumentScanOutcome.Clean);
             }
         }
     }

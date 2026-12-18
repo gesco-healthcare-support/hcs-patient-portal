@@ -119,6 +119,30 @@ public class AppointmentChangeActionLabelerTests
         AppointmentChangeActionLabeler.Label(Change(doc, "Deleted")).ShouldBe("Document removed");
     }
 
+    /// <summary>
+    /// 2026-12-17: the background virus check moves a document into Scanning and out of it. None of
+    /// those moves is a staff review, so none may read as "Document accepted" or "Document replaced",
+    /// even when the clean check swaps the stored file and sets Accepted in the same change.
+    /// </summary>
+    [Fact]
+    public void Virus_check_moves_never_read_as_a_staff_review()
+    {
+        const string doc = AppointmentAuditedEntities.Document;
+        AppointmentChangeActionLabeler.Label(Change(doc, "Updated", ("Status", "3", "5")))
+            .ShouldBe("File received, checking for viruses");
+        AppointmentChangeActionLabeler.Label(Change(doc, "Updated", ("BlobName", "a", "b"), ("Status", "5", "2")))
+            .ShouldBe("Virus check passed");
+        AppointmentChangeActionLabeler.Label(Change(doc, "Updated", ("Status", "5", "1")))
+            .ShouldBe("Virus check passed");
+        AppointmentChangeActionLabeler.Label(Change(doc, "Updated", ("Status", "5", "6")))
+            .ShouldBe("Blocked by the virus check");
+        AppointmentChangeActionLabeler.Label(Change(doc, "Updated", ("Status", "5", "7")))
+            .ShouldBe("Upload lost before its virus check");
+        // CONTROL: a staff review from a cleared state keeps its own label.
+        AppointmentChangeActionLabeler.Label(Change(doc, "Updated", ("Status", "1", "2")))
+            .ShouldBe("Document accepted");
+    }
+
     [Fact]
     public void Info_request_accessor_and_party_actions()
     {
