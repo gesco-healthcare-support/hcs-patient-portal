@@ -132,6 +132,24 @@ Rules:
 - "On file" for the Panel QME strike list and the AME joint declaration is ONE rule, `DocumentOnFile`: a file
   still being checked counts; a rejected, blocked or lost one does not.
 
+### Which files an upload may be (2026-12-18)
+
+The allow-list lives in the Application layer, `AppointmentDocuments/UploadFileTypes.cs`, one row per
+type: PDF, JPG/JPEG, PNG, TIF/TIFF, HEIC, DOCX, XLSX, DOC and TXT. Not `.xls`, `.zip`, macro-enabled
+Office files or anything else. The cap is still 10 MB (`AppointmentDocumentConsts.MaxFileSizeBytes`);
+`UploadCeilingBytes` (2 GB) is declared for the later resumable upload and nothing reads it yet.
+
+- Order of checks: the LAST dot segment of the name (so `x.pdf.exe` is an `.exe`), the size cap, the
+  header must match THAT extension's row, then the row's deep check (the `.docx` / `.xlsx` package
+  structure through `OoxmlContainerValidator`, the `WordDocument` stream of a `.doc` through
+  `CompoundFileDirectory`, valid UTF-8 with no NUL for `.txt`).
+- The content type STORED on the row is the row's, never the browser's.
+- This is a TYPE check, not a malware check: a file that really starts like a PDF passes as a PDF.
+  Every accepted upload is then held and scanned by clamd (above); macros in a `.doc` are decided
+  there, not here.
+- Every refusal is a plain-words `CaseEvaluation:AppointmentDocument.*` message in `en.json` that says
+  what to do. The Angular `ALLOWED_DOCUMENT_EXTENSIONS` mirrors the list as a courtesy.
+
 ### Document-type + required-document tracking (PR2/PR3)
 
 `AppointmentDocument` carries three nullable columns from the document-type feature:
