@@ -1005,7 +1005,7 @@ jobs:
       # Yarn 4 (Berry) is pinned via package.json packageManager; corepack
       # activates it (must run after setup-node, before any yarn command).
       - run: corepack enable
-      - run: yarn install
+      - run: yarn install --immutable
       - run: yarn build:prod
 
   frontend-lint:
@@ -1032,7 +1032,7 @@ jobs:
       # Yarn 4 (Berry) is pinned via package.json packageManager; corepack
       # activates it (must run after setup-node, before any yarn command).
       - run: corepack enable
-      - run: yarn install
+      - run: yarn install --immutable
       - run: yarn lint
 
   frontend-test:
@@ -1055,7 +1055,7 @@ jobs:
       # Yarn 4 (Berry) is pinned via package.json packageManager; corepack
       # activates it (must run after setup-node, before any yarn command).
       - run: corepack enable
-      - run: yarn install
+      - run: yarn install --immutable
       - name: Check for test files
         id: check-tests
         # Phase A/B behavior: emit a ::warning annotation when no *.spec.ts
@@ -1203,7 +1203,7 @@ jobs:
       # Yarn 4 (Berry) is pinned via package.json packageManager; corepack
       # activates it (must run after setup-node, before any yarn command).
       - run: corepack enable
-      - run: yarn install
+      - run: yarn install --immutable
       - run: yarn format:check
 
   coverage-floors:
