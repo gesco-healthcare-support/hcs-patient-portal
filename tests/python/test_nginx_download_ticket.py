@@ -111,5 +111,69 @@ class NginxDownloadTicket(unittest.TestCase):
         self.assertEqual(self.text.count("location ^~ " + PREFIX), 1)
 
 
+BASE_DOMAIN = "portal.example.test"
+
+
+def render(text):
+    """The template as the container renders it (envsubst): every ${VAR} replaced. Only BASE_DOMAIN
+    matters for routing; the others get harmless stand-ins."""
+    rendered = text.replace("${BASE_DOMAIN}", BASE_DOMAIN)
+    return re.sub(r"\$\{[A-Z_]+\}", "", rendered)
+
+
+def server_names(block_header_and_body):
+    match = re.search(r"(?m)^\s*server_name\s+([^;]+);", block_header_and_body)
+    return match.group(1).split() if match else []
+
+
+def blocks_by_name(text):
+    """(names, body) for every server block, in file order."""
+    out = []
+    for match in re.finditer(r"(?m)^\s*server\s*\{", text):
+        body = balanced(text, match.end())
+        out.append((server_names(body), body))
+    return out
+
+
+def block_for_host(text, host):
+    """nginx's choice for a Host header: an exact server_name first, else the LONGEST leading wildcard
+    (`*.x`), else none here (the default server answers it)."""
+    blocks = blocks_by_name(text)
+    for names, body in blocks:
+        if host in names:
+            return body
+    best, best_len = None, -1
+    for names, body in blocks:
+        for name in names:
+            if name.startswith("*.") and host.endswith(name[1:]) and len(name) > best_len:
+                best, best_len = body, len(name)
+    return best
+
+
+class RenderedTemplateRouting(unittest.TestCase):
+    """Early-review ask b (Host_8): prove on the RENDERED template that the hosts the SPA calls for an
+    office's API (and the host-scope admin.api) reach the server block that holds the ticket location."""
+
+    def setUp(self):
+        self.text = strip_comments(render(TEMPLATE.read_text(encoding="utf-8")))
+
+    def test_every_office_api_host_and_admin_api_reach_the_ticket_location(self):
+        for host in (f"admin.api.{BASE_DOMAIN}", f"falkinstein.api.{BASE_DOMAIN}", f"sandbox.api.{BASE_DOMAIN}"):
+            with self.subTest(host=host):
+                block = block_for_host(self.text, host)
+                self.assertIsNotNone(block, f"no server block answers {host}")
+                self.assertIsNotNone(location_block(block, "^~ " + PREFIX), f"{host} does not reach the ticket location")
+
+    def test_the_auth_and_spa_hosts_do_not_serve_the_ticket_route(self):
+        for host in (f"falkinstein.auth.{BASE_DOMAIN}", f"falkinstein.{BASE_DOMAIN}", f"auth.{BASE_DOMAIN}"):
+            with self.subTest(host=host):
+                block = block_for_host(self.text, host)
+                self.assertIsNotNone(block, f"no server block answers {host}")
+                self.assertIsNone(location_block(block, "^~ " + PREFIX))
+
+    def test_rendering_left_no_unreplaced_variable(self):
+        self.assertNotIn("${", self.text)
+
+
 if __name__ == "__main__":
     unittest.main()
