@@ -1165,6 +1165,112 @@ namespace HealthcareSupport.CaseEvaluation.TenantMigrations
                     b.ToTable("AppAppointmentDocuments", (string)null);
                 });
 
+            modelBuilder.Entity("HealthcareSupport.CaseEvaluation.AppointmentDocuments.AppointmentDocumentScan", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("AppointmentDocumentId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("AppointmentDocumentId");
+
+                    b.Property<Guid>("AppointmentId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("AppointmentId");
+
+                    b.Property<int>("Attempts")
+                        .HasColumnType("int")
+                        .HasColumnName("Attempts");
+
+                    b.Property<DateTime?>("CompletedAt")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("CompletedAt");
+
+                    b.Property<string>("ContentType")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)")
+                        .HasColumnName("ContentType");
+
+                    b.Property<DateTime>("CreationTime")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("CreationTime");
+
+                    b.Property<string>("FileName")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("nvarchar(255)")
+                        .HasColumnName("FileName");
+
+                    b.Property<long>("FileSize")
+                        .HasColumnType("bigint")
+                        .HasColumnName("FileSize");
+
+                    b.Property<bool>("IsAdHoc")
+                        .HasColumnType("bit")
+                        .HasColumnName("IsAdHoc");
+
+                    b.Property<bool>("IsJointDeclaration")
+                        .HasColumnType("bit")
+                        .HasColumnName("IsJointDeclaration");
+
+                    b.Property<bool>("IsReplacement")
+                        .HasColumnType("bit")
+                        .HasColumnName("IsReplacement");
+
+                    b.Property<DateTime?>("LastAttemptAt")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("LastAttemptAt");
+
+                    b.Property<int?>("ReplacedFileStatus")
+                        .HasColumnType("int")
+                        .HasColumnName("ReplacedFileStatus");
+
+                    b.Property<string>("Signature")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)")
+                        .HasColumnName("Signature");
+
+                    b.Property<string>("StagedFileId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)")
+                        .HasColumnName("StagedFileId");
+
+                    b.Property<int>("State")
+                        .HasColumnType("int")
+                        .HasColumnName("State");
+
+                    b.Property<int>("StatusWhenClean")
+                        .HasColumnType("int")
+                        .HasColumnName("StatusWhenClean");
+
+                    b.Property<DateTime?>("StuckAlertedAt")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("StuckAlertedAt");
+
+                    b.Property<string>("TargetBlobName")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)")
+                        .HasColumnName("TargetBlobName");
+
+                    b.Property<Guid?>("TenantId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("TenantId");
+
+                    b.Property<Guid?>("UploadedByUserId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("UploadedByUserId");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AppointmentDocumentId");
+
+                    b.HasIndex("State", "CreationTime");
+
+                    b.ToTable("AppAppointmentDocumentScans", (string)null);
+                });
+
             modelBuilder.Entity("HealthcareSupport.CaseEvaluation.AppointmentDocuments.AppointmentDocumentVersion", b =>
                 {
                     b.Property<Guid>("Id")
@@ -6191,6 +6297,15 @@ namespace HealthcareSupport.CaseEvaluation.TenantMigrations
                     b.HasOne("HealthcareSupport.CaseEvaluation.Appointments.Appointment", null)
                         .WithMany()
                         .HasForeignKey("AppointmentId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("HealthcareSupport.CaseEvaluation.AppointmentDocuments.AppointmentDocumentScan", b =>
+                {
+                    b.HasOne("HealthcareSupport.CaseEvaluation.AppointmentDocuments.AppointmentDocument", null)
+                        .WithMany()
+                        .HasForeignKey("AppointmentDocumentId")
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired();
                 });

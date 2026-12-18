@@ -186,6 +186,19 @@ public static class CaseEvaluationExceptionStatusCodeMappings
         options.Map(
             CaseEvaluationDomainErrorCodes.UploadScanUnavailable,
             HttpStatusCode.ServiceUnavailable);
+
+        // 2026-12-17: a document held for, blocked by, or lost before its background virus check
+        // cannot be downloaded, accepted or rejected. 409: the request is fine, the document's
+        // state does not allow it yet (or ever, for a blocked file).
+        options.Map(
+            CaseEvaluationDomainErrorCodes.DocumentStillBeingChecked,
+            HttpStatusCode.Conflict);
+        options.Map(
+            CaseEvaluationDomainErrorCodes.DocumentBlockedByVirusCheck,
+            HttpStatusCode.Conflict);
+        options.Map(
+            CaseEvaluationDomainErrorCodes.DocumentUploadLost,
+            HttpStatusCode.Conflict);
     }
 
     /// <summary>

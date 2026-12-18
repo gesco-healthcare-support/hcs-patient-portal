@@ -525,8 +525,13 @@ public class AppointmentManager : DomainService
         // transaction commits.
         if (appointment.AppointmentTypeId == CaseEvaluationSeedIds.AppointmentTypes.PanelQme)
         {
-            var strikeListCount = await _appointmentDocumentRepository.CountAsync(
-                d => d.AppointmentId == appointment.Id && d.IsPanelStrikeList);
+            // 2026-12-17: only a strike list that is on file counts (DocumentOnFile: one still in its
+            // virus check counts, as staff auto-approve right after the upload; a rejected, blocked or
+            // lost one does not).
+            var documents = await _appointmentDocumentRepository.GetQueryableAsync();
+            var strikeListCount = await AsyncExecuter.CountAsync(documents
+                .Where(DocumentOnFile.Predicate)
+                .Where(d => d.AppointmentId == appointment.Id && d.IsPanelStrikeList));
             if (strikeListCount < 1)
             {
                 return CaseEvaluationDomainErrorCodes.AppointmentApprovalRequiresPanelStrikeList;

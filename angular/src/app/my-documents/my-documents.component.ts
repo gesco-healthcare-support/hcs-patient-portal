@@ -16,6 +16,7 @@ import { AppointmentService } from '../proxy/appointments/appointment.service';
 import { AppointmentDocumentService } from '../proxy/appointment-documents/appointment-document.service';
 import { AppointmentDocumentDto } from '../proxy/appointment-documents/models';
 import { DocumentStatus } from '../proxy/appointment-documents/document-status.enum';
+import { isNotCleared, scanStatusLabel } from '../appointment-documents/document-scan-status';
 import { AppointmentDocumentUrls } from '../appointment-documents/appointment-document-urls';
 import { ExternalNavbarComponent } from '../shared/components/external-navbar/external-navbar.component';
 import { IconComponent } from '../shared/ui/icon/icon.component';
@@ -70,6 +71,7 @@ export class MyDocumentsComponent implements OnInit {
   private readonly injector = inject(Injector);
 
   protected readonly Status = DocumentStatus;
+  protected readonly isNotCleared = isNotCleared;
   protected readonly loading = signal(true);
   protected readonly loadFailed = signal(false);
   protected readonly appointments = signal<MyDocsAppointment[]>([]);
@@ -125,6 +127,9 @@ export class MyDocumentsComponent implements OnInit {
   }
 
   protected statusLabel(s?: DocumentStatus): string {
+    // 2026-12-17: checking for viruses / blocked / upload lost (the background virus check).
+    const scanLabel = scanStatusLabel(s);
+    if (scanLabel) return scanLabel;
     if (s === DocumentStatus.Accepted) return 'Accepted';
     if (s === DocumentStatus.Rejected) return 'Rejected';
     return 'Pending review';

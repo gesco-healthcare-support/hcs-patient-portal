@@ -37,6 +37,7 @@ public class EmailStopGuardTests
         ["HealthcareSupport.CaseEvaluation.Application/Integration/CaseTracker/Handlers/CaseTrackerFeedAlertEmailHandler.cs"] = "technical alert list, not a case",
         ["HealthcareSupport.CaseEvaluation.Application/Integration/CaseTracker/Handlers/CaseTrackerMissingIntakesEmailHandler.cs"] = "technical alert list, not a case",
         ["HealthcareSupport.CaseEvaluation.Application/Integration/CaseTracker/Handlers/CaseTrackerPushFailedEmailHandler.cs"] = "technical alert list",
+        ["HealthcareSupport.CaseEvaluation.Application/Notifications/Handlers/DocumentScanStuckEmailHandler.cs"] = "technical alert list, uploads across an office",
         ["HealthcareSupport.CaseEvaluation.Application/Notifications/Handlers/OfficeSummaryEmailHandler.cs"] = "daily staff summary over many cases",
         ["HealthcareSupport.CaseEvaluation.Application/Notifications/Handlers/SupervisorSummaryEmailHandler.cs"] = "daily supervisor summary over many offices",
         ["HealthcareSupport.CaseEvaluation.Application/Notifications/Handlers/UserQuerySubmittedEmailHandler.cs"] = "a question to staff (office inbox, Intake, IT Admins)",

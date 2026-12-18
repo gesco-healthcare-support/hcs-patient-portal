@@ -236,7 +236,9 @@ public class NotificationTemplatesValidatorUnitTests
         // PatientAppointmentNotSeen and AppointmentDayReminder (+4 -> 79).
         // 2026-11-06 added ConfirmationNumberLookup and ConfirmationNumberLookupOffice, the "I don't know
         // the confirmation number" emails to the asker and the office inbox (+2 -> 81).
-        NotificationTemplateConsts.Codes.All.Length.ShouldBe(81);
+        // 2026-12-17 (large uploads) added DocumentUploadProblem (an upload blocked by, or lost before, its
+        // background virus check) and DocumentScanStuck (the technical alert) (+2 -> 83).
+        NotificationTemplateConsts.Codes.All.Length.ShouldBe(83);
     }
 
     [Fact]
