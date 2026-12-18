@@ -476,14 +476,14 @@ public class UploadFileTypesTests
     }
 
     [Fact]
-    public void A_stream_that_cannot_seek_is_not_content_checked_as_before_but_still_gets_its_types_content_type()
+    public void A_stream_that_cannot_seek_cannot_be_content_checked_so_it_is_refused()
     {
+        // Fail closed: even a real PDF is refused, because nothing could confirm it is one.
         using var stream = new NonSeekable(SamplePdf());
 
         var verdict = UploadFileTypes.Inspect(stream, "a.pdf");
 
-        verdict.Outcome.ShouldBe(UploadFileOutcome.Accepted);
-        verdict.ContentType.ShouldBe("application/pdf");
+        verdict.Outcome.ShouldBe(UploadFileOutcome.NotReallyThatType);
     }
 
     [Fact]

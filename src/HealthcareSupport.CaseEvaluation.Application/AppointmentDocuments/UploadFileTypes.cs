@@ -157,11 +157,13 @@ public static class UploadFileTypes
             return new UploadFileVerdict(RefusalForExtension(extension), extension, null);
         }
 
-        // A stream that cannot seek cannot be read twice, so the content checks are skipped, as
-        // they always were. The extension decided the content type.
+        // 2026-12-18: a stream that cannot seek cannot be read twice, so its content cannot be
+        // checked. It is REFUSED (fail closed): accepting it on its extension alone would let any
+        // program be stored as, say, a .txt. Every upload path today passes IFormFile.OpenReadStream,
+        // which can seek, so no real upload reaches this; it guards a future caller.
         if (!stream.CanSeek)
         {
-            return new UploadFileVerdict(UploadFileOutcome.Accepted, extension, type);
+            return new UploadFileVerdict(UploadFileOutcome.NotReallyThatType, extension, type);
         }
 
         var buffer = new byte[HeadBytes];
