@@ -16,6 +16,7 @@ using HealthcareSupport.CaseEvaluation.PackageDetails;
 using HealthcareSupport.CaseEvaluation.Permissions;
 using HealthcareSupport.CaseEvaluation.PhiAccess;
 using HealthcareSupport.CaseEvaluation.Shared;
+using HealthcareSupport.CaseEvaluation.Uploads;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.Localization;
 using Microsoft.Extensions.Logging;
@@ -624,6 +625,57 @@ public class AppointmentDocumentsAppService : CaseEvaluationAppService, IAppoint
     [Authorize(CaseEvaluationPermissions.AppointmentDocuments.Default)]
     public virtual async Task<DownloadResult> DownloadAsync(Guid id)
     {
+        var entity = await LoadDownloadableDocumentAsync(id);
+        // Recorded before the file is opened, so a failed log write leaves no open stream behind.
+        await PhiAccessRecorder.RecordAsync(PhiAccessAction.DocumentDownloaded,
+            new PhiAccessTarget(null, entity.AppointmentId, entity.Id));
+        // PR-3: streamed from storage through a bounded pipe, not copied into a MemoryStream first.
+        var stored = await ObjectReader.OpenAsync<AppointmentDocumentsContainer>(entity.BlobName);
+        if (stored == null)
+        {
+            throw new UserFriendlyException("Document file is missing from storage.");
+        }
+        return new DownloadResult
+        {
+            Content = stored.Content,
+            ContentLength = stored.Length,
+            FileName = entity.FileName,
+            ContentType = entity.ContentType ?? "application/octet-stream",
+        };
+    }
+
+    /// <summary>
+    /// PR-3: a one-time download ticket, so the browser can fetch a large file with a plain link instead of
+    /// holding it in memory as a blob. Same checks as <see cref="DownloadAsync"/>, in the same order.
+    /// </summary>
+    /// <remarks>
+    /// The PHI access row is written HERE, at issue, as the caller, and never at redeem: the redeem is
+    /// anonymous and its URL carries the ticket. A ticket that is issued and never redeemed therefore leaves a
+    /// row for a download that did not happen. That over-record is accepted, consistent with
+    /// <c>PhiAccessRecorder</c>'s rule that an extra row is acceptable and a missing one is not.
+    /// </remarks>
+    [Authorize(CaseEvaluationPermissions.AppointmentDocuments.Default)]
+    public virtual async Task<DownloadTicketDto> IssueDownloadTicketAsync(Guid id)
+    {
+        var entity = await LoadDownloadableDocumentAsync(id);
+        var userId = CurrentUser.Id ?? throw new AbpAuthorizationException();
+        await PhiAccessRecorder.RecordAsync(PhiAccessAction.DocumentDownloaded,
+            new PhiAccessTarget(null, entity.AppointmentId, entity.Id));
+        var ticket = await DownloadTickets.IssueAsync(userId, _currentTenant.Id, entity.Id, entity.AppointmentId);
+        return new DownloadTicketDto
+        {
+            Ticket = ticket,
+            ExpiresInSeconds = DownloadTicketService.LifetimeSeconds,
+        };
+    }
+
+    private IStoredObjectReader ObjectReader => LazyServiceProvider.LazyGetRequiredService<IStoredObjectReader>();
+
+    private DownloadTicketService DownloadTickets => LazyServiceProvider.LazyGetRequiredService<DownloadTicketService>();
+
+    /// <summary>The checks every download shares, in order: row, party gate, placeholder, virus-check state.</summary>
+    private async Task<AppointmentDocument> LoadDownloadableDocumentAsync(Guid id)
+    {
         var entity = await _documentRepository.FindAsync(id);
         if (entity == null)
         {
@@ -642,20 +694,7 @@ public class AppointmentDocumentsAppService : CaseEvaluationAppService, IAppoint
         // 2026-12-17: a file still in, blocked by, or lost before its virus check is never served.
         // For a replacement the stored previous file exists, but the row now stands for the new one.
         DocumentUploadGate.EnsureFileChecked(entity);
-        // Recorded before the file is opened, so a failed log write leaves no open stream behind.
-        await PhiAccessRecorder.RecordAsync(PhiAccessAction.DocumentDownloaded,
-            new PhiAccessTarget(null, entity.AppointmentId, entity.Id));
-        var stream = await _blobContainer.GetAsync(entity.BlobName);
-        if (stream == null)
-        {
-            throw new UserFriendlyException("Document file is missing from storage.");
-        }
-        return new DownloadResult
-        {
-            Content = stream,
-            FileName = entity.FileName,
-            ContentType = entity.ContentType ?? "application/octet-stream",
-        };
+        return entity;
     }
 
     [Authorize(CaseEvaluationPermissions.AppointmentDocuments.Delete)]

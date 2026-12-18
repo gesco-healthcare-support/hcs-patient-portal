@@ -88,7 +88,7 @@ public static class CaseEvaluationHost
                 .UseAutofac()
                 .UseSerilog((context, services, loggerConfiguration) =>
                 {
-                    ConfigureLevels(loggerConfiguration)
+                    ConfigureRedaction(ConfigureLevels(loggerConfiguration))
                         .Enrich.FromLogContext()
                         .WriteTo.Async(c => c.File(
                             LogFilePath,
@@ -119,6 +119,15 @@ public static class CaseEvaluationHost
         {
             await Log.CloseAndFlushAsync();
         }
+    }
+
+    /// <summary>
+    /// Keeps the one-time download ticket out of every log line (PR-3). Separate from the sinks so a
+    /// test can run a real request through it. See <see cref="DownloadTicketHosting"/>.
+    /// </summary>
+    public static LoggerConfiguration ConfigureRedaction(LoggerConfiguration loggerConfiguration)
+    {
+        return loggerConfiguration.Enrich.With<DownloadTicketHosting.RedactionEnricher>();
     }
 
     /// <summary>

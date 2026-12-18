@@ -3,6 +3,7 @@ using System.IO;
 using System.Threading.Tasks;
 using HealthcareSupport.CaseEvaluation.AppointmentDocuments;
 using HealthcareSupport.CaseEvaluation.Controllers.AppointmentDocuments;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using NSubstitute;
 using Shouldly;
@@ -125,6 +126,98 @@ public class AppointmentDocumentControllersTests
         _documents.GetListByAppointmentAsync(AppointmentId).Returns(rows);
 
         (await Documents().GetListAsync(AppointmentId)).ShouldBeSameAs(rows);
+    }
+
+    [Fact]
+    public async Task Download_sends_the_stored_size_as_Content_Length_when_the_store_reported_one()
+    {
+        var download = Download();
+        download.ContentLength = 3;
+        _documents.DownloadAsync(DocumentId).Returns(download);
+        var controller = Documents();
+        controller.ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() };
+
+        ShouldBeTheDownload(await controller.DownloadAsync(AppointmentId, DocumentId), download);
+
+        controller.Response.ContentLength.ShouldBe(3);
+    }
+
+    [Fact]
+    public async Task Download_leaves_Content_Length_unset_when_the_size_is_unknown()
+    {
+        var download = Download();
+        _documents.DownloadAsync(DocumentId).Returns(download);
+        var controller = Documents();
+        controller.ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() };
+
+        await controller.DownloadAsync(AppointmentId, DocumentId);
+
+        controller.Response.ContentLength.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task A_download_ticket_is_issued_for_the_document_not_the_routes_appointment()
+    {
+        var ticket = new DownloadTicketDto { Ticket = "synthetic", ExpiresInSeconds = 60 };
+        _documents.IssueDownloadTicketAsync(DocumentId).Returns(ticket);
+
+        (await Documents().IssueDownloadTicketAsync(AppointmentId, DocumentId)).ShouldBeSameAs(ticket);
+    }
+
+    // ------------------------------------------------------------------ DocumentDownloadController (the anonymous redeem)
+
+    private readonly IDocumentDownloadAppService _redeem = Substitute.For<IDocumentDownloadAppService>();
+
+    private DocumentDownloadController Redeem()
+    {
+        return new DocumentDownloadController(_redeem, Microsoft.Extensions.Logging.Abstractions.NullLogger<DocumentDownloadController>.Instance)
+        {
+            ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() },
+        };
+    }
+
+    [Fact]
+    public async Task Redeem_streams_the_file_and_forbids_caching_and_referers()
+    {
+        var download = Download();
+        download.ContentLength = 3;
+        _redeem.RedeemAsync("synthetic-ticket").Returns(download);
+        var controller = Redeem();
+
+        var result = await controller.RedeemAsync("synthetic-ticket");
+
+        ShouldBeTheDownload(result, download);
+        controller.Response.Headers.CacheControl.ToString().ShouldBe("no-store");
+        controller.Response.Headers["Referrer-Policy"].ToString().ShouldBe("no-referrer");
+        controller.Response.ContentLength.ShouldBe(3);
+    }
+
+    [Fact]
+    public async Task Redeem_answers_a_bare_404_when_the_service_refuses()
+    {
+        _redeem.RedeemAsync("synthetic-ticket").Returns((DownloadResult?)null);
+        var controller = Redeem();
+
+        var result = await controller.RedeemAsync("synthetic-ticket");
+
+        result.ShouldBeOfType<NotFoundResult>();
+        controller.Response.Headers.CacheControl.ToString().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Redeem_answers_the_same_bare_404_when_the_service_throws()
+    {
+        _redeem.RedeemAsync("synthetic-ticket").Returns<DownloadResult?>(_ => throw new InvalidOperationException("synthetic"));
+
+        (await Redeem().RedeemAsync("synthetic-ticket")).ShouldBeOfType<NotFoundResult>();
+    }
+
+    [Fact]
+    public async Task Redeem_does_not_swallow_a_cancelled_request()
+    {
+        _redeem.RedeemAsync("synthetic-ticket").Returns<DownloadResult?>(_ => throw new OperationCanceledException());
+
+        await Should.ThrowAsync<OperationCanceledException>(() => Redeem().RedeemAsync("synthetic-ticket"));
     }
 
     [Fact]

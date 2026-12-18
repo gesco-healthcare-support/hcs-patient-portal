@@ -47,6 +47,7 @@ using Volo.Abp.MultiTenancy;
 using Volo.Abp.Auditing;
 using Volo.Abp.AspNetCore.Mvc.UI.Theme.Shared;
 using Volo.Abp.AspNetCore.Security;
+using Volo.Abp.AspNetCore.Auditing;
 using Volo.Abp.AspNetCore.Serilog;
 using Volo.Abp.Autofac;
 using Volo.Abp.Caching;
@@ -163,6 +164,10 @@ public class CaseEvaluationHttpApiHostModule : AbpModule
         {
             options.ApplicationName = "API";
         });
+
+        // PR-3: the one-time download link carries its ticket in the URL path, and ABP audit rows store
+        // the URL. See DownloadTicketHosting for every place the ticket is kept out of.
+        Configure<AbpAspNetCoreAuditingOptions>(DownloadTicketHosting.ExcludeFromAuditing);
 
         Configure<AbpSecurityHeadersOptions>(options =>
         {
@@ -848,6 +853,25 @@ public class CaseEvaluationHttpApiHostModule : AbpModule
                                 AutoReplenishment = true,
                             });
                     }
+                    if (IsDocumentDownloadTicketPath(httpContext))
+                    {
+                        // 2026-12-18 -- the one-time download link is ANONYMOUS (it carries a ticket
+                        // in the path instead of a bearer token), so this bucket is per source IP.
+                        // It bounds unauthenticated cost: every redeem hashes the ticket and reads
+                        // the cache. It is not what protects the ticket, which is 32 random bytes,
+                        // single use and 60 seconds long. nginx has its own limit_req in front.
+                        var key = ResolveClientIpPartitionKey(httpContext);
+                        return System.Threading.RateLimiting.RateLimitPartition.GetFixedWindowLimiter(
+                            partitionKey: $"doc-download-ticket:{key}",
+                            factory: _ => new System.Threading.RateLimiting.FixedWindowRateLimiterOptions
+                            {
+                                PermitLimit = DocumentDownloadTicketRequestsPerMinute,
+                                Window = TimeSpan.FromMinutes(1),
+                                QueueLimit = 0,
+                                QueueProcessingOrder = System.Threading.RateLimiting.QueueProcessingOrder.OldestFirst,
+                                AutoReplenishment = true,
+                            });
+                    }
                     return System.Threading.RateLimiting.RateLimitPartition.GetNoLimiter("non-rate-limited");
                 });
 
@@ -1053,6 +1077,27 @@ public class CaseEvaluationHttpApiHostModule : AbpModule
     /// patients from one address is unaffected.</para>
     /// </summary>
     public const int DocumentUploadRequestsPerHourPerIp = 50;
+
+    /// <summary>
+    /// The anonymous one-time download link, <c>GET /api/app/document-download/{ticket}</c>
+    /// (PR-3, 2026-12-18). Matched by prefix so a route added under it later arrives throttled.
+    /// </summary>
+    public const string DocumentDownloadTicketPathPrefix = "/api/app/document-download";
+
+    /// <summary>
+    /// Redeems per minute, per source IP. A clinic behind one address downloads several files in a
+    /// row, each one a redeem; 60 a minute is far above that and still caps a flood.
+    /// </summary>
+    public const int DocumentDownloadTicketRequestsPerMinute = 60;
+
+    /// <summary>
+    /// True for any request under <see cref="DocumentDownloadTicketPathPrefix"/>. Internal-static so
+    /// unit tests can pin path-matching edge cases.
+    /// </summary>
+    internal static bool IsDocumentDownloadTicketPath(Microsoft.AspNetCore.Http.HttpContext httpContext)
+    {
+        return httpContext.Request.Path.StartsWithSegments(DocumentDownloadTicketPathPrefix);
+    }
 
     /// <summary>
     /// True when the request targets one of the password-reset endpoints
