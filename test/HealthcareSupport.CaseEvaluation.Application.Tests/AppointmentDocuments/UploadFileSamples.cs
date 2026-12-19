@@ -32,6 +32,9 @@ internal static class UploadFileSamples
 
     public static MemoryStream Utf8(string text) => new(new UTF8Encoding(false).GetBytes(text));
 
+    /// <summary>Text in Latin-1 (the characters used here are the same in Windows-1252).</summary>
+    public static MemoryStream Latin1(string text) => new(Encoding.Latin1.GetBytes(text));
+
     /// <summary>UTF-16 text as Notepad saves it: little-endian by default, with a byte-order mark.</summary>
     public static MemoryStream Utf16(string text, bool bigEndian = false, bool bom = true)
     {

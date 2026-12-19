@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -398,12 +399,85 @@ public class UploadFileTypesTests
     }
 
     [Fact]
-    public void Text_in_a_legacy_single_byte_encoding_is_refused_with_the_encoding_advice()
+    public void Legacy_eight_bit_text_is_accepted_as_text()
     {
-        // Invalid UTF-8 with no control bytes: Notepad's "ANSI" text. It IS text, so the refusal must
-        // not claim otherwise.
+        // Notepad's "ANSI" (Windows-1252) and Latin-1: not valid UTF-8, but plainly text.
+        var cafe = Latin1("caf\u00E9 r\u00E9sum\u00E9");
+        var smartQuotes = Bytes(
+            0x93, 0x51, 0x75, 0x6F, 0x74, 0x65, 0x64, 0x94, 0x20, 0x70, 0x72, 0x69, 0x63, 0x65, 0x3A, 0x20,
+            0x80, 0x35, 0x30, 0x2E, 0x0D, 0x0A, 0x4C, 0x69, 0x6E, 0x65, 0x20, 0x74, 0x77, 0x6F, 0x2E);
+
+        Inspect(cafe, "notes.txt").Outcome.ShouldBe(UploadFileOutcome.Accepted);
+        Inspect(cafe, "notes.txt").ContentType.ShouldBe("text/plain");
+        Inspect(smartQuotes, "notes.txt").Outcome.ShouldBe(UploadFileOutcome.Accepted);   // 0x93 0x94 and the euro sign 0x80
+    }
+
+    [Fact]
+    public void Legacy_eight_bit_text_longer_than_the_checked_window_is_accepted()
+    {
+        // Accented letters inside the window (so it is not valid UTF-8) and many more beyond it.
+        var text = string.Concat(Enumerable.Repeat("caf\u00E9 au lait. ", 8000));
+        text.Length.ShouldBeGreaterThan(UploadFileTypes.HeadBytes);
+
+        Inspect(Latin1(text), "long.txt").Outcome.ShouldBe(UploadFileOutcome.Accepted);
+    }
+
+    [Fact]
+    public void The_five_bytes_windows_1252_leaves_undefined_are_not_a_reason_to_refuse()
+    {
+        var bytes = new List<byte>(Encoding.ASCII.GetBytes("Plain text with a few odd bytes: "));
+        bytes.AddRange(new byte[] { 0x81, 0x20, 0x8D, 0x20, 0x8F, 0x20, 0x90, 0x20, 0x9D, 0x20 });
+        bytes.AddRange(Encoding.ASCII.GetBytes("and then ordinary words again, long enough to stay under the share."));
+
+        Inspect(new MemoryStream(bytes.ToArray()), "notes.txt").Outcome.ShouldBe(UploadFileOutcome.Accepted);
+    }
+
+    [Fact]
+    public void Eight_bit_data_with_control_bytes_is_binary_and_refused_as_not_text()
+    {
+        // No NUL, but 0x01-0x08 sprinkled through otherwise text-like bytes.
+        var bytes = Encoding.ASCII.GetBytes("Looks like text, but").Concat(new byte[] { 0x01, 0x02, 0x03, 0xE9, 0x08 })
+            .Concat(Encoding.ASCII.GetBytes(" has control bytes in it.")).ToArray();
+
+        Inspect(new MemoryStream(bytes), "notes.txt").Outcome.ShouldBe(UploadFileOutcome.NotReallyThatType);
+
+        // A lone delete (0x7F) counts too; a form feed (0x0C) does not.
+        Inspect(Bytes(0x61, 0xE9, 0x7F, 0x62), "notes.txt").Outcome.ShouldBe(UploadFileOutcome.NotReallyThatType);
+        Inspect(Latin1("page one\f\u00E9 page two"), "notes.txt").Outcome.ShouldBe(UploadFileOutcome.Accepted);
+    }
+
+    [Fact]
+    public void Eight_bit_data_that_is_mostly_high_bytes_is_refused_with_the_encoding_advice()
+    {
+        // Cyrillic in Windows-1251 and similar: every other byte is high.
+        var mostlyHigh = Bytes(0xCF, 0xF0, 0xE8, 0xE2, 0xE5, 0xF2, 0x20, 0xEC, 0xE8, 0xF0, 0x21);
+
+        Inspect(mostlyHigh, "notes.txt").Outcome.ShouldBe(UploadFileOutcome.TextEncodingNotSupported);
+    }
+
+    [Fact]
+    public void The_high_byte_share_is_judged_at_exactly_the_stated_threshold()
+    {
+        UploadFileTypes.MaxLegacyTextHighBytePercent.ShouldBe(30);
+
+        // 10 bytes: 3 high is 30% (accepted), 4 high is 40% (refused).
+        Inspect(Bytes(0x61, 0xE9, 0x62, 0xE9, 0x63, 0xE9, 0x64, 0x65, 0x66, 0x67), "a.txt")
+            .Outcome.ShouldBe(UploadFileOutcome.Accepted);
+        Inspect(Bytes(0x61, 0xE9, 0x62, 0xE9, 0x63, 0xE9, 0x64, 0xE9, 0x66, 0x67), "a.txt")
+            .Outcome.ShouldBe(UploadFileOutcome.TextEncodingNotSupported);
+    }
+
+    [Fact]
+    public void A_utf8_file_cut_mid_character_by_the_window_stays_utf8_and_is_accepted()
+    {
+        // Valid UTF-8 whose 64 KB window ends inside a multi-byte character: still accepted.
+        Inspect(Utf8("a" + new string('\u00E9', 40000)), "long.txt").Outcome.ShouldBe(UploadFileOutcome.Accepted);
+    }
+
+    [Fact]
+    public void Text_that_is_not_utf8_and_not_plausibly_eight_bit_is_refused_with_the_encoding_advice()
+    {
         Inspect(Bytes(0x61, 0xFF, 0xFE, 0x62), "notes.txt").Outcome.ShouldBe(UploadFileOutcome.TextEncodingNotSupported);
-        Inspect(Bytes(0x52, 0xE9, 0x73, 0x75, 0x6D, 0xE9), "notes.txt").Outcome.ShouldBe(UploadFileOutcome.TextEncodingNotSupported);
 
         // The same invalid bytes with control bytes mixed in are binary.
         Inspect(Bytes(0x61, 0xFF, 0x01, 0x02, 0x62), "notes.txt").Outcome.ShouldBe(UploadFileOutcome.NotReallyThatType);
@@ -502,6 +576,7 @@ public class UploadFileTypesTests
     [Fact]
     public void A_character_cut_off_at_the_very_end_of_a_short_file_IS_an_error()
     {
+        // Not UTF-8, and half of it is high bytes, so it is not plausible 8-bit text either.
         Inspect(Bytes(0x61, 0xC3), "short.txt").Outcome.ShouldBe(UploadFileOutcome.TextEncodingNotSupported);
     }
 

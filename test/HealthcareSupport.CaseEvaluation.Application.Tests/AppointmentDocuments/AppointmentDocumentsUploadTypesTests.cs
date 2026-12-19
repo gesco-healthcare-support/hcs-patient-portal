@@ -186,6 +186,16 @@ public abstract class AppointmentDocumentsUploadTypesTests<TStartupModule>
     }
 
     [Fact]
+    public async Task A_windows_1252_text_file_is_accepted_and_stored_as_plain_text()
+    {
+        AppointmentDocumentDto result = null!;
+        await AsStaff(async () => result = await Upload(Latin1("caf\u00E9 r\u00E9sum\u00E9, plain note.\r\n"), "notes.txt"));
+        await RunWaitingChecksAsync();
+
+        (await ReloadAsync(result.Id)).ContentType.ShouldBe("text/plain");
+    }
+
+    [Fact]
     public async Task A_text_file_in_an_encoding_we_cannot_read_is_told_to_save_it_as_utf8()
     {
         const string advice =

@@ -337,11 +337,17 @@ public static class UploadFileTypes
         }
         catch (DecoderFallbackException)
         {
-            // Invalid UTF-8 with no control bytes in it is almost always text in a legacy single-byte
-            // encoding (Notepad's "ANSI"): say so. Anything with control bytes is binary.
-            return HasNoBinaryControlBytes(b, n)
-                ? UploadFileOutcome.TextEncodingNotSupported
-                : UploadFileOutcome.NotReallyThatType;
+            // Not UTF-8. Legacy 8-bit text (Windows-1252, Latin-1: Notepad's "ANSI") is still text and
+            // is accepted; binary is refused as not text; text with too many high bytes to be Western
+            // European 8-bit text is an encoding we cannot read.
+            if (!HasNoBinaryControlBytes(b, n))
+            {
+                return UploadFileOutcome.NotReallyThatType;
+            }
+
+            return HighByteShareIsPlausible(b, n)
+                ? UploadFileOutcome.Accepted
+                : UploadFileOutcome.TextEncodingNotSupported;
         }
 
         return UploadFileOutcome.Accepted;
@@ -444,6 +450,30 @@ public static class UploadFileTypes
         }
 
         return false;
+    }
+
+    /// <summary>
+    /// The most bytes at or above 0x80 a legacy 8-bit text file may have, as a percentage. Western
+    /// European text in Windows-1252 or Latin-1 is overwhelmingly ASCII with the odd accented letter
+    /// (even heavy French, Spanish or German prose is well under 15%), so 30% leaves generous room
+    /// for short, accent-dense lines while still refusing data that is mostly high bytes: Cyrillic,
+    /// Greek or other single-byte alphabets (50% or more), and random binary (about 50%). Bytes 0x81,
+    /// 0x8D, 0x8F, 0x90 and 0x9D, undefined in Windows-1252 but mapped by Latin-1, are NOT refused.
+    /// </summary>
+    public const int MaxLegacyTextHighBytePercent = 30;
+
+    private static bool HighByteShareIsPlausible(byte[] b, int n)
+    {
+        var high = 0;
+        for (var i = 0; i < n; i++)
+        {
+            if (b[i] >= 0x80)
+            {
+                high++;
+            }
+        }
+
+        return high * 100 <= n * MaxLegacyTextHighBytePercent;
     }
 
     private static bool HasNoBinaryControlBytes(byte[] b, int n)
