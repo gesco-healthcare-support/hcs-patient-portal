@@ -992,6 +992,7 @@ public class AppointmentDocumentsAppService : CaseEvaluationAppService, IAppoint
             UploadFileOutcome.MacroEnabled => L[prefix + (isExcel ? "MacroEnabledExcel" : "MacroEnabledWord")],
             UploadFileOutcome.UnusualStructure => L[prefix + "UnusualStructure", office ?? string.Empty],
             UploadFileOutcome.TooExpanded => L[prefix + "TooExpanded", office ?? string.Empty],
+            UploadFileOutcome.TextEncodingNotSupported => L[prefix + "TextEncodingNotSupported"],
             UploadFileOutcome.NotReallyThatType => L[prefix + "NotReallyThatType", verdict.Type?.Label ?? string.Empty],
             _ => L[prefix + "TypeNotAccepted", DisplayExtension(verdict.Extension)],
         };

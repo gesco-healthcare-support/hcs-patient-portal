@@ -38,6 +38,13 @@ public enum UploadFileOutcome
 
     /// <summary>An Office package that declares an unreasonable expanded size.</summary>
     TooExpanded = 9,
+
+    /// <summary>
+    /// A text file in an encoding we cannot read (UTF-16 without a byte-order mark, a byte-order mark
+    /// followed by an undecodable body, or legacy single-byte text). Refused with advice to save it as
+    /// UTF-8, never with "isn't really a text file", because it IS text.
+    /// </summary>
+    TextEncodingNotSupported = 10,
 }
 
 /// <summary>One row of the upload allow-list.</summary>
@@ -295,13 +302,34 @@ public static class UploadFileTypes
 
     private static UploadFileOutcome TextDeepCheck(Stream stream, byte[] b, int n)
     {
-        if (StartsWithBinaryMagic(b, n) || Array.IndexOf(b, (byte)0, 0, n) >= 0)
+        // 1. The raw bytes first, before any byte-order-mark handling, so a program that merely
+        //    starts with FF FE is still a program.
+        if (StartsWithBinaryMagic(b, n, allowBom: true))
         {
             return UploadFileOutcome.NotReallyThatType;
         }
 
-        // Valid UTF-8 (a byte-order mark is fine). When the file is longer than what was read, the
-        // window may end in the middle of a character, which is not an error.
+        // 2. UTF-16 with a byte-order mark (Notepad's "Unicode" and "Unicode big endian").
+        var bom = Utf16Bom(b, n);
+        if (bom != Utf16Order.None)
+        {
+            return TryScanUtf16(b, 2, n, bom == Utf16Order.BigEndian, n >= HeadBytes, out var hasNul, out _, out _)
+                && !hasNul
+                ? UploadFileOutcome.Accepted
+                : UploadFileOutcome.TextEncodingNotSupported;
+        }
+
+        // 3. No byte-order mark. NUL bytes are not UTF-8 text; if the data reads as plain UTF-16 it is
+        //    text in the wrong encoding, otherwise it is binary.
+        if (Array.IndexOf(b, (byte)0, 0, n) >= 0)
+        {
+            return LooksLikeBomlessUtf16(b, n)
+                ? UploadFileOutcome.TextEncodingNotSupported
+                : UploadFileOutcome.NotReallyThatType;
+        }
+
+        // 4. Valid UTF-8 (a byte-order mark is fine). When the file is longer than what was read, the
+        //    window may end in the middle of a character, which is not an error.
         var decoder = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true).GetDecoder();
         try
         {
@@ -309,10 +337,127 @@ public static class UploadFileTypes
         }
         catch (DecoderFallbackException)
         {
-            return UploadFileOutcome.NotReallyThatType;
+            // Invalid UTF-8 with no control bytes in it is almost always text in a legacy single-byte
+            // encoding (Notepad's "ANSI"): say so. Anything with control bytes is binary.
+            return HasNoBinaryControlBytes(b, n)
+                ? UploadFileOutcome.TextEncodingNotSupported
+                : UploadFileOutcome.NotReallyThatType;
         }
 
         return UploadFileOutcome.Accepted;
+    }
+
+    private enum Utf16Order
+    {
+        None,
+        LittleEndian,
+        BigEndian,
+    }
+
+    private static Utf16Order Utf16Bom(byte[] b, int n)
+    {
+        if (n >= 2 && b[0] == 0xFF && b[1] == 0xFE)
+        {
+            return Utf16Order.LittleEndian;
+        }
+
+        return n >= 2 && b[0] == 0xFE && b[1] == 0xFF ? Utf16Order.BigEndian : Utf16Order.None;
+    }
+
+    /// <summary>
+    /// Reads <paramref name="b"/> from <paramref name="start"/> as UTF-16 and reports whether it is
+    /// well formed: no unpaired surrogate, and an even byte count unless the window cut the file (then
+    /// the odd trailing byte, and a high surrogate whose pair is outside the window, are dropped).
+    /// </summary>
+    private static bool TryScanUtf16(
+        byte[] b, int start, int n, bool bigEndian, bool windowCut, out bool hasNul, out int plain, out int total)
+    {
+        hasNul = false;
+        plain = 0;
+        total = 0;
+        var end = n;
+        if (((end - start) & 1) == 1)
+        {
+            if (!windowCut)
+            {
+                return false;
+            }
+
+            end--;
+        }
+
+        for (var i = start; i < end; i += 2)
+        {
+            var unit = Utf16Unit(b, i, bigEndian);
+            if (unit is >= 0xD800 and <= 0xDBFF)
+            {
+                if (i + 2 >= end)
+                {
+                    // A pair cut by the end of the window is fine; at the end of the file it is unpaired.
+                    return windowCut;
+                }
+
+                var low = Utf16Unit(b, i + 2, bigEndian);
+                if (low is < 0xDC00 or > 0xDFFF)
+                {
+                    return false;
+                }
+
+                i += 2;
+                total++;
+                continue;
+            }
+
+            if (unit is >= 0xDC00 and <= 0xDFFF)
+            {
+                return false;
+            }
+
+            hasNul |= unit == 0;
+            total++;
+            if (unit is 0x09 or 0x0A or 0x0D || (unit >= 0x20 && unit < 0x7F))
+            {
+                plain++;
+            }
+        }
+
+        return true;
+    }
+
+    private static int Utf16Unit(byte[] b, int i, bool bigEndian) =>
+        bigEndian ? (b[i] << 8) | b[i + 1] : (b[i + 1] << 8) | b[i];
+
+    /// <summary>
+    /// UTF-16 with no byte-order mark: it must read as well-formed UTF-16 in one byte order, with no
+    /// U+0000, and be mostly plain ASCII-range characters. A short or ambiguous file does not qualify
+    /// and is treated as binary.
+    /// </summary>
+    private static bool LooksLikeBomlessUtf16(byte[] b, int n)
+    {
+        foreach (var bigEndian in new[] { false, true })
+        {
+            if (TryScanUtf16(b, 0, n, bigEndian, n >= HeadBytes, out var hasNul, out var plain, out var total)
+                && !hasNul && total >= 2 && plain * 4 >= total * 3)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool HasNoBinaryControlBytes(byte[] b, int n)
+    {
+        for (var i = 0; i < n; i++)
+        {
+            var value = b[i];
+            if ((value < 0x20 && value is not (0x09 or 0x0A or 0x0C or 0x0D)) || value == 0x7F)
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /// <summary>
@@ -323,8 +468,17 @@ public static class UploadFileTypes
     /// <para><c>MZ</c> alone is two ordinary letters (initials, a code), so it counts only when the
     /// byte after it is not printable text. A real DOS / Windows program header always has one.</para>
     /// </summary>
-    private static bool StartsWithBinaryMagic(byte[] b, int n)
+    private static bool StartsWithBinaryMagic(byte[] b, int n, bool allowBom = false)
     {
+        // A byte-order mark in front of a program does not hide it: judge what follows the mark. After
+        // a mark real UTF-16 text never has two raw ASCII letters "MZ" in a row, so that alone refuses.
+        if (allowBom && Utf16Bom(b, n) != Utf16Order.None)
+        {
+            var tail = b.AsSpan(2, n - 2).ToArray();
+            return (tail.Length >= 2 && tail[0] == (byte)'M' && tail[1] == (byte)'Z')
+                || StartsWithBinaryMagic(tail, tail.Length);
+        }
+
         if (n >= 4 && b[0] == 0x7F && b[1] == (byte)'E' && b[2] == (byte)'L' && b[3] == (byte)'F')
         {
             return true;

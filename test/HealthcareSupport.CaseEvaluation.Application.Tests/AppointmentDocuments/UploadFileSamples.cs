@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.IO.Compression;
+using System.Linq;
 using System.Text;
 
 namespace HealthcareSupport.CaseEvaluation.AppointmentDocuments;
@@ -30,6 +31,14 @@ internal static class UploadFileSamples
     public static MemoryStream Ascii(string text) => new(Encoding.ASCII.GetBytes(text));
 
     public static MemoryStream Utf8(string text) => new(new UTF8Encoding(false).GetBytes(text));
+
+    /// <summary>UTF-16 text as Notepad saves it: little-endian by default, with a byte-order mark.</summary>
+    public static MemoryStream Utf16(string text, bool bigEndian = false, bool bom = true)
+    {
+        var encoding = new UnicodeEncoding(bigEndian, byteOrderMark: bom);
+        var body = encoding.GetBytes(text);
+        return new MemoryStream(bom ? encoding.GetPreamble().Concat(body).ToArray() : body);
+    }
 
     public static MemoryStream SamplePdf() => Ascii("%PDF-1.7 synthetic body");
 

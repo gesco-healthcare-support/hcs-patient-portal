@@ -398,11 +398,87 @@ public class UploadFileTypesTests
     }
 
     [Fact]
-    public void Text_that_is_not_valid_utf8_is_refused()
+    public void Text_in_a_legacy_single_byte_encoding_is_refused_with_the_encoding_advice()
     {
-        Inspect(Bytes(0x61, 0xFF, 0xFE, 0x62), "notes.txt").Outcome.ShouldBe(UploadFileOutcome.NotReallyThatType);
-        Inspect(new MemoryStream(Encoding.Unicode.GetBytes("utf16 text")), "notes.txt")
-            .Outcome.ShouldBe(UploadFileOutcome.NotReallyThatType);
+        // Invalid UTF-8 with no control bytes: Notepad's "ANSI" text. It IS text, so the refusal must
+        // not claim otherwise.
+        Inspect(Bytes(0x61, 0xFF, 0xFE, 0x62), "notes.txt").Outcome.ShouldBe(UploadFileOutcome.TextEncodingNotSupported);
+        Inspect(Bytes(0x52, 0xE9, 0x73, 0x75, 0x6D, 0xE9), "notes.txt").Outcome.ShouldBe(UploadFileOutcome.TextEncodingNotSupported);
+
+        // The same invalid bytes with control bytes mixed in are binary.
+        Inspect(Bytes(0x61, 0xFF, 0x01, 0x02, 0x62), "notes.txt").Outcome.ShouldBe(UploadFileOutcome.NotReallyThatType);
+    }
+
+    [Fact]
+    public void Utf16_text_with_a_byte_order_mark_is_accepted_in_either_byte_order()
+    {
+        const string text = "Synthetic note, caf\u00E9 \u2014 line two\r\nline three\r\n";
+
+        Inspect(Utf16(text), "notes.txt").Outcome.ShouldBe(UploadFileOutcome.Accepted);
+        Inspect(Utf16(text, bigEndian: true), "notes.txt").Outcome.ShouldBe(UploadFileOutcome.Accepted);
+        Inspect(Utf16(text), "notes.txt").ContentType.ShouldBe("text/plain");
+    }
+
+    [Fact]
+    public void Utf16_text_with_a_pair_of_surrogates_is_accepted()
+    {
+        Inspect(Utf16("note \U0001F600 end"), "notes.txt").Outcome.ShouldBe(UploadFileOutcome.Accepted);
+    }
+
+    [Fact]
+    public void Utf16_text_longer_than_the_checked_window_is_accepted_wherever_the_window_ends()
+    {
+        // The window is 64 KB, an even number of bytes, so it ends between code units; shifting the
+        // start by one character (and by a surrogate pair) moves the cut across every case.
+        foreach (var prefix in new[] { string.Empty, "a", "\U0001F600" })
+        {
+            var text = prefix + new string('x', 60000) + "\U0001F600" + new string('y', 20000);
+            Inspect(Utf16(text), "long.txt").Outcome.ShouldBe(UploadFileOutcome.Accepted);
+            Inspect(Utf16(text, bigEndian: true), "long.txt").Outcome.ShouldBe(UploadFileOutcome.Accepted);
+        }
+
+        // A surrogate pair split exactly by the end of the window: 2 BOM bytes + 32767 units of 2 bytes
+        // leaves the high surrogate as the last unit inside the window.
+        var split = new string('x', 32766) + "\U0001F600" + new string('y', 10);
+        Inspect(Utf16(split), "split.txt").Outcome.ShouldBe(UploadFileOutcome.Accepted);
+    }
+
+    [Fact]
+    public void A_byte_order_mark_followed_by_an_undecodable_body_is_refused_with_the_encoding_advice()
+    {
+        var unpairedHigh = Bytes(0xFF, 0xFE, 0x61, 0x00, 0x00, 0xD8, 0x62, 0x00);   // a, lone high surrogate, b
+        var unpairedLow = Bytes(0xFF, 0xFE, 0x61, 0x00, 0x00, 0xDC, 0x62, 0x00);
+        var withNul = Bytes(0xFF, 0xFE, 0x61, 0x00, 0x00, 0x00, 0x62, 0x00);        // a, U+0000, b
+        var oddLength = Bytes(0xFF, 0xFE, 0x61, 0x00, 0x62);                         // a half code unit at the end of the file
+
+        foreach (var stream in new[] { unpairedHigh, unpairedLow, withNul, oddLength })
+        {
+            Inspect(stream, "notes.txt").Outcome.ShouldBe(UploadFileOutcome.TextEncodingNotSupported);
+        }
+    }
+
+    [Fact]
+    public void Utf16_text_with_no_byte_order_mark_is_refused_with_the_encoding_advice()
+    {
+        Inspect(Utf16("utf16 text without a mark", bom: false), "notes.txt")
+            .Outcome.ShouldBe(UploadFileOutcome.TextEncodingNotSupported);
+        Inspect(Utf16("utf16 text without a mark", bigEndian: true, bom: false), "notes.txt")
+            .Outcome.ShouldBe(UploadFileOutcome.TextEncodingNotSupported);
+    }
+
+    [Fact]
+    public void A_program_behind_a_utf16_byte_order_mark_is_still_refused_as_not_text()
+    {
+        // FF FE then "MZ" and a DOS stub: a PE header after a UTF-16 mark.
+        var littleEndianPe = Bytes(0xFF, 0xFE, 0x4D, 0x5A, 0x90, 0x00, 0x03, 0x00, 0x00, 0x00, 0x04, 0x00);
+        var bigEndianPe = Bytes(0xFE, 0xFF, 0x4D, 0x5A, 0x90, 0x00, 0x03, 0x00, 0x00, 0x00, 0x04, 0x00);
+        var elf = Bytes(0xFF, 0xFE, 0x7F, 0x45, 0x4C, 0x46, 0x02, 0x01);
+        var script = Bytes(0xFF, 0xFE, 0x23, 0x21, 0x2F, 0x62, 0x69, 0x6E);
+
+        foreach (var stream in new[] { littleEndianPe, bigEndianPe, elf, script })
+        {
+            Inspect(stream, "notes.txt").Outcome.ShouldBe(UploadFileOutcome.NotReallyThatType);
+        }
     }
 
     [Fact]
@@ -426,7 +502,7 @@ public class UploadFileTypesTests
     [Fact]
     public void A_character_cut_off_at_the_very_end_of_a_short_file_IS_an_error()
     {
-        Inspect(Bytes(0x61, 0xC3), "short.txt").Outcome.ShouldBe(UploadFileOutcome.NotReallyThatType);
+        Inspect(Bytes(0x61, 0xC3), "short.txt").Outcome.ShouldBe(UploadFileOutcome.TextEncodingNotSupported);
     }
 
     [Theory]

@@ -173,6 +173,39 @@ public abstract class AppointmentDocumentsUploadTypesTests<TStartupModule>
     }
 
     [Fact]
+    public async Task A_notepad_unicode_text_file_is_accepted_and_stored_as_plain_text()
+    {
+        AppointmentDocumentDto result = null!;
+        await AsStaff(async () =>
+            result = await Upload(Utf16("Synthetic note, caf\u00E9.\r\nSecond line.\r\n"), "notes.txt"));
+        await RunWaitingChecksAsync();
+
+        var stored = await ReloadAsync(result.Id);
+        stored.ContentType.ShouldBe("text/plain");
+        stored.Status.ShouldBe(DocumentStatus.Accepted);
+    }
+
+    [Fact]
+    public async Task A_text_file_in_an_encoding_we_cannot_read_is_told_to_save_it_as_utf8()
+    {
+        const string advice =
+            "This text file uses an encoding we can't read. Please save it as UTF-8 "
+            + "(in Notepad: File > Save as > Encoding: UTF-8) and upload it again.";
+
+        await AsStaff(async () =>
+        {
+            await RefusedAsync(Utf16("utf16 without a byte-order mark", bom: false), "notes.txt", advice);
+            await RefusedAsync(Bytes(0xFF, 0xFE, 0x61, 0x00, 0x00, 0xD8, 0x62, 0x00), "notes.txt", advice);
+            await RefusedAsync(
+                Bytes(0xFF, 0xFE, 0x4D, 0x5A, 0x90, 0x00, 0x03, 0x00, 0x00, 0x00),
+                "notes.txt",
+                "This file isn't really a text file. Please check the file and upload it again.");
+        });
+
+        SavedBlobNames().ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task The_browsers_content_type_is_replaced_even_when_it_is_null_or_a_lie()
     {
         AppointmentDocumentDto viaNull = null!, viaLie = null!;
