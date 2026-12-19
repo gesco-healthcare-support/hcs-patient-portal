@@ -22,6 +22,7 @@ The other containers (logos, signatures, master documents) still scan inside the
 | `UploadScanResult.cs` | Clean or infected outcome of one scan |
 | `UploadScanUnavailableException.cs` | Raised when clamd cannot be reached (fail closed) |
 | `ScanningMinioBlobProvider.cs` | MinIO blob provider that scans before storing; skips only a `PreScannedStream` |
+| `ScanSignatureLogText.cs` | Strips control characters from a clamd signature before it is logged (no log forging) |
 | `PreScannedStream.cs` | `internal sealed` wrapper marking a held file the background check just scanned clean, so it is not scanned twice. Only this assembly can create it |
 | `IUploadStagingStore.cs` | Seam for held uploads waiting for their background check, plus `StagedFileInfo` for the orphan sweep |
 | `FileSystemUploadStagingStore.cs` | The staging store on disk. Writes are whole-or-nothing (`.part`, then rename); ids are store-issued GUIDs |

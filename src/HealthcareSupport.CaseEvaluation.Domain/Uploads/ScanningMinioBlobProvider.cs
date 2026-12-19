@@ -79,7 +79,7 @@ public class ScanningMinioBlobProvider : MinioBlobProvider
         {
             _logger.LogWarning(
                 "Upload refused by the malware scan: signature {Signature}, container {ContainerName}",
-                result.Signature, args.ContainerName);
+                ScanSignatureLogText.ForLog(result.Signature), args.ContainerName);
             throw new BusinessException(CaseEvaluationDomainErrorCodes.UploadRefused);
         }
 
