@@ -962,8 +962,8 @@ public static class CaseEvaluationDomainErrorCodes
     /// <summary>
     /// F-3 (2026-06-08) -- carried by the file-format rejections in
     /// <c>AppointmentDocumentsAppService.EnsureValidFileFormat</c>
-    /// (disallowed extension or magic-byte mismatch -- only PDF/JPG/PNG
-    /// are accepted). Previously these threw an uncoded
+    /// (disallowed extension, or a file whose bytes are not the type its
+    /// extension claims -- see <c>UploadFileTypes</c> for what is accepted). Previously these threw an uncoded
     /// <c>UserFriendlyException</c>, which ABP maps to HTTP 403 by default;
     /// a wrong file type is a client-input validation failure, so it is
     /// mapped to HTTP 400 Bad Request in <c>CaseEvaluationHttpApiHostModule</c>
