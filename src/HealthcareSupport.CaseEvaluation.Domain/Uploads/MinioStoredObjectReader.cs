@@ -82,7 +82,13 @@ public class MinioStoredObjectReader : IStoredObjectReader, ITransientDependency
     {
         var container = _serviceProvider.GetRequiredService<IBlobContainer<TContainer>>();
         var stream = await container.GetOrNullAsync(blobName, cancellationToken);
-        return stream is null ? null : new StoredObject(stream, stream.CanSeek ? stream.Length : null);
+        if (stream is null)
+        {
+            return null;
+        }
+
+        long? length = stream.CanSeek ? stream.Length : null;
+        return new StoredObject(stream, length);
     }
 
     /// <summary>

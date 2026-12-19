@@ -129,6 +129,7 @@ public class BoundedPipeStreamTests
 
         // The producer was blocked on a full pipe; disposing must wake and stop it.
         await stopped.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        stopped.Task.IsCompletedSuccessfully.ShouldBeTrue();
     }
 
     [Fact]
@@ -151,6 +152,41 @@ public class BoundedPipeStreamTests
         await cts.CancelAsync();
 
         await stopped.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        stopped.Task.IsCompletedSuccessfully.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task It_is_a_read_only_forward_stream_and_the_synchronous_reads_deliver_the_same_bytes()
+    {
+        var content = Pattern(200_000);
+        await using var stream = BoundedPipeStream.Open(Writes(content), content.Length);
+
+        stream.CanRead.ShouldBeTrue();
+        stream.CanWrite.ShouldBeFalse();
+        stream.CanSeek.ShouldBeFalse();
+        Should.Throw<NotSupportedException>(() => stream.Length);
+        Should.Throw<NotSupportedException>(() => stream.Position);
+        Should.Throw<NotSupportedException>(() => stream.Position = 0);
+        Should.Throw<NotSupportedException>(() => stream.Seek(0, SeekOrigin.Begin));
+        Should.Throw<NotSupportedException>(() => stream.SetLength(1));
+        Should.Throw<NotSupportedException>(() => stream.Write(new byte[1], 0, 1));
+        stream.Flush();
+
+        // Half through the synchronous Read, the rest through the array-based ReadAsync.
+        using var copy = new MemoryStream();
+        var buffer = new byte[8192];
+        int read;
+        while (copy.Length < content.Length / 2 && (read = stream.Read(buffer, 0, buffer.Length)) > 0)
+        {
+            copy.Write(buffer, 0, read);
+        }
+
+        while ((read = await stream.ReadAsync(buffer, 0, buffer.Length, CancellationToken.None)) > 0)
+        {
+            copy.Write(buffer, 0, read);
+        }
+
+        copy.ToArray().ShouldBe(content);
     }
 }
 

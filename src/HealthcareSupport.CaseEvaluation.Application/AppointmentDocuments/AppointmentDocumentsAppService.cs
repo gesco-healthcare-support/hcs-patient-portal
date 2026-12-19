@@ -63,7 +63,6 @@ public class AppointmentDocumentsAppService : CaseEvaluationAppService, IAppoint
     private readonly IPackageDetailRepository _packageDetailRepository;
     private readonly IRepository<Document, Guid> _masterDocumentRepository;
     private readonly AppointmentDocumentManager _documentManager;
-    private readonly IBlobContainer<AppointmentDocumentsContainer> _blobContainer;
     private readonly ICurrentTenant _currentTenant;
     private readonly IBackgroundJobManager _backgroundJobManager;
     private readonly IAuthorizationService _authorizationService;
@@ -85,7 +84,6 @@ public class AppointmentDocumentsAppService : CaseEvaluationAppService, IAppoint
         IPackageDetailRepository packageDetailRepository,
         IRepository<Document, Guid> masterDocumentRepository,
         AppointmentDocumentManager documentManager,
-        IBlobContainer<AppointmentDocumentsContainer> blobContainer,
         ICurrentTenant currentTenant,
         IBackgroundJobManager backgroundJobManager,
         IAuthorizationService authorizationService,
@@ -101,7 +99,6 @@ public class AppointmentDocumentsAppService : CaseEvaluationAppService, IAppoint
         _masterDocumentRepository = masterDocumentRepository;
         _documentManager = documentManager;
         _packetRepository = packetRepository;
-        _blobContainer = blobContainer;
         _currentTenant = currentTenant;
         _backgroundJobManager = backgroundJobManager;
         _authorizationService = authorizationService;

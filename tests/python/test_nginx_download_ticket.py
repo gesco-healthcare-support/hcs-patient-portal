@@ -56,7 +56,7 @@ class NginxDownloadTicket(unittest.TestCase):
         self.location = location_block(self.api, "^~ " + PREFIX)
 
     def test_the_log_format_logs_the_redacted_path(self):
-        fmt = re.search(r"log_format\s+portal_noquery\s+(.*?);", self.text, re.DOTALL).group(1)
+        fmt = re.search(r"log_format\s+portal_noquery\s+([^;]*);", self.text).group(1)
         self.assertIn("$portal_log_uri", fmt)
         self.assertNotRegex(fmt, r"\$uri\b")
 
@@ -122,7 +122,7 @@ def render(text):
 
 
 def server_names(block_header_and_body):
-    match = re.search(r"(?m)^\s*server_name\s+([^;]+);", block_header_and_body)
+    match = re.search(r"(?m)^[ \t]*server_name[ \t]+([^;]+);", block_header_and_body)
     return match.group(1).split() if match else []
 
 
