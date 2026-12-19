@@ -110,6 +110,14 @@ public interface IAppointmentDocumentsAppService
 
     Task<DownloadResult> DownloadAsync(Guid id);
 
+    /// <summary>
+    /// Issues a one-time download ticket for a document, so the browser can fetch it with a plain link.
+    /// Runs the SAME checks as <see cref="DownloadAsync"/> (read access, placeholder, virus-check state)
+    /// and records the PHI access row now, at issue time. See <see cref="DownloadTicketDto"/> for what the
+    /// ticket is, and is not.
+    /// </summary>
+    Task<DownloadTicketDto> IssueDownloadTicketAsync(Guid id);
+
     Task DeleteAsync(Guid id);
 
     /// <summary>W2-11: flip a document's status to Approved. Sets ResponsibleUserId.</summary>
@@ -140,4 +148,10 @@ public class DownloadResult
     public Stream Content { get; set; } = null!;
     public string FileName { get; set; } = string.Empty;
     public string ContentType { get; set; } = "application/octet-stream";
+
+    /// <summary>
+    /// The exact stored size when the store reports one. The controller sends it as Content-Length, so a
+    /// stream that ends early fails the response rather than finishing as a short file.
+    /// </summary>
+    public long? ContentLength { get; set; }
 }

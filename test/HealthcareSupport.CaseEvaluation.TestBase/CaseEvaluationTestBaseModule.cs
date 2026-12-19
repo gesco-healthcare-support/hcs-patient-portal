@@ -1,4 +1,5 @@
 ﻿using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using Volo.Abp;
 using Volo.Abp.Authorization;
@@ -48,6 +49,14 @@ public class CaseEvaluationTestBaseModule : AbpModule
         {
             options.Contributors.RemoveAll(type => type == typeof(Saas.OfficeSeedDataContributor));
         });
+    }
+
+    public override void PostConfigureServices(ServiceConfigurationContext context)
+    {
+        // Downloads stream from MinIO in production (MinioStoredObjectReader). The rigs have no MinIO, so
+        // after every module has registered, swap in the reader that goes through IBlobContainer<T>.
+        context.Services.RemoveAll<Uploads.IStoredObjectReader>();
+        context.Services.AddTransient<Uploads.IStoredObjectReader, TestStoredObjectReader>();
     }
 
     public override void OnApplicationInitialization(ApplicationInitializationContext context)

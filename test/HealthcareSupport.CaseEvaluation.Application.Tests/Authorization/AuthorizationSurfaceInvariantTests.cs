@@ -52,6 +52,13 @@ public sealed class AuthorizationSurfaceInvariantTests
         ["HealthcareSupport.CaseEvaluation.AppointmentDocuments.AppointmentDocumentsAppService.UploadByVerificationCodeAsync(Guid, Guid, String, String, Int64, Stream)"]
             = "upload-by-code; DocumentUploadGate validates code and appointment state",
 
+        // The one-time download link a browser follows with no credentials (PR-3). The ticket in the path
+        // is a 60 second bearer token: 32 random bytes, single use, stamped with the office and document and
+        // re-checked at redeem (user still active, document still cleared). It cannot be bound to a user,
+        // because a link carries none. Every refusal is the same bare 404.
+        ["HealthcareSupport.CaseEvaluation.AppointmentDocuments.DocumentDownloadAppService.RedeemAsync(String)"]
+            = "one-time download link; the ticket is a single-use 60 second bearer token, re-checked at redeem",
+
         // Rendered on the sign-in page, before anyone can possibly be authenticated.
         ["HealthcareSupport.CaseEvaluation.Branding.BrandingAppService.DownloadLogoAsync()"]
             = "login-page branding, read before sign-in",
