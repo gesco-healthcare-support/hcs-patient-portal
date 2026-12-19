@@ -74,6 +74,7 @@ HealthcareSupport.CaseEvaluation.AppointmentDocuments.AppointmentDocumentsAppSer
 HealthcareSupport.CaseEvaluation.AppointmentDocuments.AppointmentDocumentsAppService.GetDocumentTypeOptionsByAppointmentTypeAsync(Guid) -> class=(authenticated) method=CaseEvaluation.AppointmentDocuments
 HealthcareSupport.CaseEvaluation.AppointmentDocuments.AppointmentDocumentsAppService.GetListByAppointmentAsync(Guid) -> class=(authenticated) method=CaseEvaluation.AppointmentDocuments
 HealthcareSupport.CaseEvaluation.AppointmentDocuments.AppointmentDocumentsAppService.GetMissingRequiredDocumentsAsync(Guid) -> class=(authenticated) method=CaseEvaluation.AppointmentDocuments
+HealthcareSupport.CaseEvaluation.AppointmentDocuments.AppointmentDocumentsAppService.IssueDownloadTicketAsync(Guid) -> class=(authenticated) method=CaseEvaluation.AppointmentDocuments
 HealthcareSupport.CaseEvaluation.AppointmentDocuments.AppointmentDocumentsAppService.RegeneratePacketAsync(Guid) -> class=(authenticated) method=CaseEvaluation.AppointmentPackets.Regenerate
 HealthcareSupport.CaseEvaluation.AppointmentDocuments.AppointmentDocumentsAppService.RejectAsync(Guid, RejectDocumentInput) -> class=(authenticated) method=CaseEvaluation.AppointmentDocuments.Approve
 HealthcareSupport.CaseEvaluation.AppointmentDocuments.AppointmentDocumentsAppService.ReplaceRejectedDocumentAsync(Guid, String, String, Int64, Stream) -> class=(authenticated) method=CaseEvaluation.AppointmentDocuments.Create
@@ -85,6 +86,7 @@ HealthcareSupport.CaseEvaluation.AppointmentDocuments.AppointmentPacketsAppServi
 HealthcareSupport.CaseEvaluation.AppointmentDocuments.AppointmentPacketsAppService.DownloadByKindAsync(Guid, PacketKind) -> class=(authenticated) method=CaseEvaluation.AppointmentPackets
 HealthcareSupport.CaseEvaluation.AppointmentDocuments.AppointmentPacketsAppService.GetByAppointmentAsync(Guid) -> class=(authenticated) method=CaseEvaluation.AppointmentPackets
 HealthcareSupport.CaseEvaluation.AppointmentDocuments.AppointmentPacketsAppService.GetListByAppointmentAsync(Guid) -> class=(authenticated) method=CaseEvaluation.AppointmentPackets
+HealthcareSupport.CaseEvaluation.AppointmentDocuments.DocumentDownloadAppService.RedeemAsync(String) -> class=- method=(anonymous)
 HealthcareSupport.CaseEvaluation.AppointmentDrafts.AppointmentDraftAppService.DiscardMineAsync() -> class=CaseEvaluation.Appointments.Create method=-
 HealthcareSupport.CaseEvaluation.AppointmentDrafts.AppointmentDraftAppService.GetMineAsync() -> class=CaseEvaluation.Appointments.Create method=-
 HealthcareSupport.CaseEvaluation.AppointmentDrafts.AppointmentDraftAppService.UpsertAsync(UpsertAppointmentDraftInput) -> class=CaseEvaluation.Appointments.Create method=-
