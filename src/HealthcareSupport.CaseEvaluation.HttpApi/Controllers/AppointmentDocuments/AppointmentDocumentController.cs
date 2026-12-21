@@ -78,7 +78,17 @@ public class AppointmentDocumentController : AbpController
     public virtual async Task<IActionResult> DownloadAsync(Guid appointmentId, Guid id)
     {
         var result = await _service.DownloadAsync(id);
-        return File(result.Content, result.ContentType, result.FileName);
+        return DownloadResponse.File(this, result);
+    }
+
+    /// <summary>
+    /// PR-3: a one-time download ticket for this document, same permission and same checks as the GET
+    /// above. The browser then fetches <c>/api/app/document-download/{ticket}</c> with a plain link.
+    /// </summary>
+    [HttpPost("{id}/download-ticket")]
+    public virtual Task<DownloadTicketDto> IssueDownloadTicketAsync(Guid appointmentId, Guid id)
+    {
+        return _service.IssueDownloadTicketAsync(id);
     }
 
     [HttpDelete("{id}")]

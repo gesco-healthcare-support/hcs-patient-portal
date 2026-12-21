@@ -504,7 +504,7 @@ appointment (all party blocks, not just the employer), as everywhere else in sec
 | `kind`         | string                | packets only (null for docs)   | `PacketKind`: `Patient` / `Doctor` / `AttorneyClaimExaminer`                                                                               |
 | `documentName` | string                | No                             | docs: `AppointmentDocument.DocumentName`. packets: emitter label (synthesized).                                                            |
 | `fileName`     | string                | No                             | docs: `AppointmentDocument.FileName` (original). packets: SYNTHESIZED, always `.pdf`.                                                      |
-| `contentType`  | string                | Yes                            | docs: `AppointmentDocument.ContentType` (nullable) - `application/pdf`, `image/jpeg`, `image/png` (§D). packets: ALWAYS `application/pdf`. |
+| `contentType`  | string                | Yes                            | docs: `AppointmentDocument.ContentType` (nullable) - `application/pdf`, `image/jpeg`, `image/png`, and the other types in §D. packets: ALWAYS `application/pdf`. |
 | `fileSize`     | number (int64 bytes)  | packets: YES (null)            | docs: `AppointmentDocument.FileSize`. packets: NOT STORED - emitter stats MinIO or sends null.                                             |
 | `status`       | string                | No                             | docs: ALWAYS `Accepted` in an upsert (not-accepted uploads are omitted, below). packets: `Generating` / `Generated` / `Failed`.            |
 | `objectKey`    | string                | No (omitted entries have none) | fully-qualified within `bucket` = `tenants/{tenantId}/` + row `BlobName`. OPAQUE - use verbatim.                                           |
@@ -583,11 +583,28 @@ pointing at nothing.
 
 ## D. File types and content types
 
-Portal uploads are TYPE-RESTRICTED (server-side): `.pdf`, `.jpg`, `.jpeg`, `.png` only
-(`AppointmentDocumentsAppService.cs:921`; Angular `accept` mirrors it), 10 MB cap
-(`AppointmentDocumentConsts.MaxFileSizeBytes`; `AppointmentDocumentManager.CreateAsync:44`). So an
-uploaded doc's `contentType` is `application/pdf` / `image/jpeg` / `image/png` (client-supplied,
-may be null - trust the `fileName` extension). Generated packets are always `application/pdf`.
+Portal uploads are TYPE-RESTRICTED (server-side, `UploadFileTypes` in the Application layer; the
+Angular `accept` list mirrors it), 10 MB cap (`AppointmentDocumentConsts.MaxFileSizeBytes`;
+`AppointmentDocumentManager.CreateAsync:44`). Accepted types and the `contentType` the portal stores
+for each (it is set by the portal from the file's type, never from what the browser claimed, so it
+is no longer null for an upload; still trust the `fileName` extension if you want to be defensive):
+
+| Extension(s)    | `contentType`                                                              |
+| --------------- | -------------------------------------------------------------------------- |
+| `.pdf`          | `application/pdf`                                                          |
+| `.jpg`, `.jpeg` | `image/jpeg`                                                               |
+| `.png`          | `image/png`                                                                |
+| `.tif`, `.tiff` | `image/tiff`                                                               |
+| `.heic`         | `image/heic`                                                               |
+| `.docx`         | `application/vnd.openxmlformats-officedocument.wordprocessingml.document`  |
+| `.xlsx`         | `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`        |
+| `.doc`          | `application/msword`                                                       |
+| `.txt`          | `text/plain`                                                               |
+
+Not accepted: `.xls`, `.zip`, macro-enabled Office files (`.docm`, `.xlsm`), scripts, programs,
+archives, HTML / SVG, and anything with no extension. `documentType` (the category) is unchanged.
+Older rows keep the `contentType` they were stored with (`application/pdf`, `image/jpeg` or
+`image/png`, client-supplied, possibly null). Generated packets are always `application/pdf`.
 
 ---
 
