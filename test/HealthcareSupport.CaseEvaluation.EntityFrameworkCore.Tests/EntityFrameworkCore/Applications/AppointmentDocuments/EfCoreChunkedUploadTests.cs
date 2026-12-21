@@ -224,6 +224,23 @@ public class EfCoreChunkedUploadTests
     }
 
     [Fact]
+    public async Task A_short_chunk_with_no_declared_length_is_refused_by_the_bytes_actually_written()
+    {
+        var (appointmentId, created, data) = await OpenAsync();
+        var shortBody = data.AsMemory(Chunk, Chunk - 10).ToArray();
+
+        // A chunked-transfer request carries no Content-Length, so only the bytes written can say it is short.
+        var ex = await CatchAsync(() => AsAsync(UserA, async () =>
+        {
+            await _sessions.UploadChunkAsync(appointmentId, created.SessionId, 1, new MemoryStream(shortBody), contentLength: null);
+            return 0;
+        }));
+
+        ex.Code.ShouldBe(CaseEvaluationDomainErrorCodes.UploadsChunkInvalid);
+        (await SessionAsync(created.SessionId)).IsChunkReceived(1).ShouldBeFalse();
+    }
+
+    [Fact]
     public async Task A_chunk_longer_than_it_may_be_is_refused_and_the_file_is_never_written_past_its_end()
     {
         var (appointmentId, created, data) = await OpenAsync();
