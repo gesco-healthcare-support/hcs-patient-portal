@@ -40,6 +40,18 @@ describe('AppointmentDocumentUrls', () => {
     );
   });
 
+  it('builds the ticket redeem URL on the Default API', () => {
+    expect(urls('https://api.example.test').buildTicketDownload('Ab_c-9')).toBe(
+      'https://api.example.test/api/app/document-download/Ab_c-9',
+    );
+  });
+
+  it('encodes the ticket as one path segment, so it can never add a path or a query', () => {
+    expect(urls('https://api.example.test').buildTicketDownload('a/b?c=d#e')).toBe(
+      'https://api.example.test/api/app/document-download/a%2Fb%3Fc%3Dd%23e',
+    );
+  });
+
   it('falls back to a relative URL when no API base is configured', () => {
     const u = urls(undefined);
 

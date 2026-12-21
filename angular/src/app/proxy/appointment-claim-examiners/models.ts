@@ -4,7 +4,7 @@ export interface AppointmentClaimExaminerCreateDto {
   appointmentId?: string;
   name: string | null;
   suite?: string | null;
-  email: string | null;
+  email?: string | null;
   phoneNumber?: string | null;
   fax?: string | null;
   street?: string | null;
@@ -33,7 +33,7 @@ export interface AppointmentClaimExaminerUpdateDto {
   appointmentId?: string;
   name: string | null;
   suite?: string | null;
-  email: string | null;
+  email?: string | null;
   phoneNumber?: string | null;
   fax?: string | null;
   street?: string | null;
