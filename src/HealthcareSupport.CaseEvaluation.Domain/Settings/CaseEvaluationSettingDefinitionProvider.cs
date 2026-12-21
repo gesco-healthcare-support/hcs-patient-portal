@@ -80,6 +80,12 @@ public class CaseEvaluationSettingDefinitionProvider : SettingDefinitionProvider
         // office rather than starting live on merge.
         Define(context, CaseEvaluationSettings.IntegrationPolicy.CaseTrackerPushEnabled, defaultValue: "false");
 
+        // Release 2 of large uploads (2026-12-21), default OFF: files over 10 MB are accepted only for an
+        // office where the System owner or IT Admin turned this on. Visible to clients so the SPA reads
+        // it from application-configuration, inherited so an office with no row reads the host default.
+        Define(context, CaseEvaluationSettings.UploadsPolicy.LargeFilesEnabled, defaultValue: "false");
+        Define(context, CaseEvaluationSettings.UploadsPolicy.LargeFilesMaxMegabytes, defaultValue: "2048");
+
         // W2-10 + Group L: reminder-policy settings (CCR Sec. 31.5 + Sec. 34(e)
         // + appointment-day + the two document-reminder jobs). The *Anchors
         // values are comma-separated day lists parsed by ReminderCadence at run

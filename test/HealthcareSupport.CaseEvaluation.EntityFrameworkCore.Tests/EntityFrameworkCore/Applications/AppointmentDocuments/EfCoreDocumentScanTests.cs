@@ -575,6 +575,14 @@ public class EfCoreDocumentScanTests
         public Task<string> WriteAsync(Stream content, CancellationToken cancellationToken = default) =>
             _inner.WriteAsync(content, cancellationToken);
 
+        public Task<string> CreateReservedAsync(CancellationToken cancellationToken = default) =>
+            _inner.CreateReservedAsync(cancellationToken);
+
+        public Task<long> WriteAtAsync(string stagedFileId, long offset, Stream content, long maxBytes, CancellationToken cancellationToken = default) =>
+            _inner.WriteAtAsync(stagedFileId, offset, content, maxBytes, cancellationToken);
+
+        public long? GetLength(string stagedFileId) => _inner.GetLength(stagedFileId);
+
         public Stream? OpenRead(string stagedFileId) =>
             Down ? throw new UploadStagingUnavailableException("TEST: folder unreadable") : _inner.OpenRead(stagedFileId);
 

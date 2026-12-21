@@ -27,6 +27,8 @@ The other containers (logos, signatures, master documents) still scan inside the
 | `IUploadStagingStore.cs` | Seam for held uploads waiting for their background check, plus `StagedFileInfo` for the orphan sweep |
 | `FileSystemUploadStagingStore.cs` | The staging store on disk. Writes are whole-or-nothing (`.part`, then rename); ids are store-issued GUIDs |
 | `UploadStagingUnavailableException.cs` | Thrown by `OpenRead` when the held-files folder is missing or unreadable, so the check waits instead of calling the upload lost |
+| `IStagingDiskProbe.cs` / `FileSystemStagingDiskProbe.cs` | How much of the staging drive is free, as a seam so the free-space floor can be tested; an unreadable drive counts as having room (the quota and the disk alert still hold) |
+| `UploadChunkTooLongException.cs` | A chunk body longer than it may be; at most the allowed bytes were written before it was thrown |
 | `UploadStagingOptions.cs` | `UploadStaging:RootPath`; production is the api's `uploadstaging` volume |
 | `UploadStagingStartupCheck.cs` | Refuses to start the api outside Development unless the staging path is a mounted, writable volume |
 | `IStoredObjectReader.cs` | Seam for opening a stored file as a forward-only stream (downloads), plus `StoredObject` (stream and known length) |
@@ -34,6 +36,10 @@ The other containers (logos, signatures, master documents) still scan inside the
 | `BoundedPipeStream.cs` | Turns the SDK's push-style callback into a pull-style stream with a 1 MB cap in between; a producer failure throws in the reader, and disposing it cancels the copy |
 
 ## Gotchas
+
+- **Chunks are written at an offset into a reserved file** (`CreateReservedAsync` + `WriteAtAsync`, release 2): an 80 KB
+  pooled buffer, never a MemoryStream, and never one byte past the length the chunk may have. The file is a normal
+  held file from the start, so the virus-check queue takes it over with no copy.
 
 - **Downloads stream; uploads do not use this.** ABP's `IBlobContainer.GetAsync` copies the whole object into a
   `MemoryStream`, which at the 2 GB ceiling would be a 2 GB allocation inside a 2 GB api container.

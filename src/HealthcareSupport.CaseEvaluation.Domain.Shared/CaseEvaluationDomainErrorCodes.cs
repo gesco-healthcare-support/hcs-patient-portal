@@ -1520,4 +1520,67 @@ public static class CaseEvaluationDomainErrorCodes
     /// </summary>
     public const string AppointmentDuplicateBooking =
         "CaseEvaluation:Appointment.DuplicateBooking";
+
+    // ---- Chunked, resumable uploads (release 2 of the large-uploads work). The localization key of each
+    // ---- carries the same name as the code; every message is plain English for the uploader.
+
+    /// <summary>The practice has not turned large uploads on. A new upload session is refused; 400.</summary>
+    public const string UploadsLargeFilesNotEnabled =
+        "CaseEvaluation:Uploads.LargeFilesNotEnabled";
+
+    /// <summary>The declared file size is over the 2 GB ceiling. 413.</summary>
+    public const string UploadsFileTooLarge =
+        "CaseEvaluation:Uploads.FileTooLarge";
+
+    /// <summary>The file is over the largest size this practice accepts ({MaxMegabytes} MB). 400.</summary>
+    public const string UploadsOfficeLimitExceeded =
+        "CaseEvaluation:Uploads.OfficeLimitExceeded";
+
+    /// <summary>The per-office size setting was given a value outside 11..2048. 400.</summary>
+    public const string UploadsMaxMegabytesInvalid =
+        "CaseEvaluation:Uploads.MaxMegabytesInvalid";
+
+    /// <summary>No such upload session for this caller (unknown id, or someone else's). 404.</summary>
+    public const string UploadsSessionNotFound =
+        "CaseEvaluation:Uploads.SessionNotFound";
+
+    /// <summary>The session is finished, cancelled or expired. 400.</summary>
+    public const string UploadsSessionNotOpen =
+        "CaseEvaluation:Uploads.SessionNotOpen";
+
+    /// <summary>A chunk with a bad index or the wrong length. 400.</summary>
+    public const string UploadsChunkInvalid =
+        "CaseEvaluation:Uploads.ChunkInvalid";
+
+    /// <summary>Complete was asked for before every chunk arrived. 400.</summary>
+    public const string UploadsIncomplete =
+        "CaseEvaluation:Uploads.Incomplete";
+
+    /// <summary>The assembled file is not the size the session declared. 400.</summary>
+    public const string UploadsSizeMismatch =
+        "CaseEvaluation:Uploads.SizeMismatch";
+
+    /// <summary>A chunk is still arriving, or the upload is already being finished. 409; retry in a moment.</summary>
+    public const string UploadsChunkStillArriving =
+        "CaseEvaluation:Uploads.ChunkStillArriving";
+
+    // Back-pressure: all 429 with Retry-After, so the SPA waits and retries by itself.
+
+    public const string UploadsTooManyOpenForUser =
+        "CaseEvaluation:Uploads.TooManyOpenForUser";
+
+    public const string UploadsTooManyOpenForOffice =
+        "CaseEvaluation:Uploads.TooManyOpenForOffice";
+
+    public const string UploadsTooManyOpenForLink =
+        "CaseEvaluation:Uploads.TooManyOpenForLink";
+
+    public const string UploadsTooManyOpenForAddress =
+        "CaseEvaluation:Uploads.TooManyOpenForAddress";
+
+    public const string UploadsStagingQuotaReached =
+        "CaseEvaluation:Uploads.StagingQuotaReached";
+
+    public const string UploadsDiskSpaceLow =
+        "CaseEvaluation:Uploads.DiskSpaceLow";
 }

@@ -62,6 +62,21 @@ public class ControllerDelegationTests
         "DocumentDownloadController.RedeemAsync(String)",
         "PublicDocumentUploadController.UploadByVerificationCodeAsync(Guid,Guid,UploadAppointmentDocumentForm)",
 
+        // AppointmentDocuments/UploadSessionControllersTests.cs (release 2, chunked upload)
+        "DocumentUploadSessionsController.AbortAsync(Guid,Guid)",
+        "DocumentUploadSessionsController.CompleteAsync(Guid,Guid)",
+        "DocumentUploadSessionsController.CreateAsync(Guid,AppointmentDocumentUploadSessionCreateDto)",
+        "DocumentUploadSessionsController.GetAsync(Guid,Guid)",
+        "DocumentUploadSessionsController.UploadChunkAsync(Guid,Guid,Int32)",
+        "PublicDocumentUploadSessionsController.AbortAsync(Guid,Guid,Guid)",
+        "PublicDocumentUploadSessionsController.CompleteAsync(Guid,Guid,Guid)",
+        "PublicDocumentUploadSessionsController.CreateAsync(Guid,Guid,AppointmentDocumentUploadSessionCreateDto)",
+        "PublicDocumentUploadSessionsController.GetAsync(Guid,Guid,Guid)",
+        "PublicDocumentUploadSessionsController.UploadChunkAsync(Guid,Guid,Guid,Int32)",
+
+        // The large-uploads switch: the controller maps the request body to the service's arguments.
+        "LargeUploadsController.SetAsync(Guid,LargeUploadsSetInput)",
+
         // ShapingControllersTests.cs
         "AppointmentChangeRequestApprovalController.GetPendingAsync(GetChangeRequestsInput)",
         "AppointmentDemographicsController.GetPdfAsync(Guid)",

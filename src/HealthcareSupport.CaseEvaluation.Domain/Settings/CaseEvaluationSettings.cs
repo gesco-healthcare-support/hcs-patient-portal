@@ -19,6 +19,7 @@ public static class CaseEvaluationSettings
     private const string Documents = Prefix + ".Documents";
     private const string Notifications = Prefix + ".Notifications";
     private const string Integration = Prefix + ".Integration";
+    private const string UploadsPrefix = Prefix + ".Uploads";
 
     /// <summary>
     /// Outbound-integration switches (2026-07-27, Case Tracker Part 1). A setting rather than
@@ -35,6 +36,30 @@ public static class CaseEvaluationSettings
         /// resume automatically once enabled.
         /// </summary>
         public const string CaseTrackerPushEnabled = Integration + ".CaseTrackerPushEnabled";
+    }
+
+    /// <summary>
+    /// Upload switches (release 2 of the large-uploads work).
+    /// </summary>
+    public static class UploadsPolicy
+    {
+        /// <summary>
+        /// Per-office switch for chunked uploads of files over 10 MB (up to 2 GB). Defaults to FALSE
+        /// and is written ONLY for one office at a time (<c>ProviderName T</c>, key = the office id, in the
+        /// host settings table), never as a global value, so there is no "on for everyone" by accident.
+        /// Checked when an upload session is CREATED: a session already open when the switch goes off may
+        /// still finish, so a flip never breaks an upload in progress. The 10 MB single-request route does
+        /// not read it.
+        /// </summary>
+        public const string LargeFilesEnabled = UploadsPrefix + ".LargeFilesEnabled";
+
+        /// <summary>
+        /// Per-office largest file for chunked uploads, in megabytes: 11 to 2048, default 2048. Written and read
+        /// exactly like <see cref="LargeFilesEnabled"/>. The office's ceiling is this value, never above the 2 GB
+        /// code constant, so an office can start low and be raised by a settings save, not a deploy. A stored value
+        /// that is missing, unparsable or out of range reads as 2048.
+        /// </summary>
+        public const string LargeFilesMaxMegabytes = UploadsPrefix + ".LargeFilesMaxMegabytes";
     }
 
     public static class BookingPolicy

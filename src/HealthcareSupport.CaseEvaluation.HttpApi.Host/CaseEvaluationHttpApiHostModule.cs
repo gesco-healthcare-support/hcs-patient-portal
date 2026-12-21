@@ -1128,7 +1128,15 @@ public class CaseEvaluationHttpApiHostModule : AbpModule
         {
             return false;
         }
-        return httpContext.Request.Path.Value?.Contains("/upload-by-code/", StringComparison.Ordinal) == true;
+        var path = httpContext.Request.Path.Value;
+        if (path?.Contains("/upload-by-code/", StringComparison.Ordinal) != true)
+        {
+            return false;
+        }
+        // Chunked upload (release 2): opening a session is one counted request, but finishing one is not. A
+        // second counted request per file would let a party send only two big files an hour. What bounds the
+        // page instead is that complete needs an open session owned by the code, and a link may have only one.
+        return !path.EndsWith("/complete", StringComparison.Ordinal);
     }
 
     /// <summary>

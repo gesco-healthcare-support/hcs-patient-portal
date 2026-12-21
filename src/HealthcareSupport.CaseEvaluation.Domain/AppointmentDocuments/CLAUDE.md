@@ -15,7 +15,10 @@ Two aggregate roots, two managers. Blobs for both live in containers declared in
 | `DocumentScanProcessor.cs` | Background side: scans, then Clean (store, apply, notify, CT re-push), Quarantined or UploadLost. Declares `DocumentScanOutcome` |
 | `Jobs/ScanUploadedDocumentJob.cs` | Runs one check; no unit of work of its own (the processor opens short ones around the scan) |
 | `Jobs/DocumentScanSweepJob.cs` | Every minute: hands waiting checks to a worker again; one alert per upload waiting over an hour |
-| `Jobs/UploadStagingHousekeepingJob.cs` | Daily: purges quarantined files after 14 days and orphaned held files |
+| `Jobs/UploadStagingHousekeepingJob.cs` | Daily: purges quarantined files after 14 days and orphaned held files; expires chunked-upload sessions past their time and never treats the file of an open session as an orphan |
+| `AppointmentDocumentUploadSession.cs` | One chunked, resumable upload in progress (release 2): declared size, received-chunk bitmap, the held file, owner (user, or the emailed link's document). Expires after 48 h idle or 7 days; a completed one remembers its document |
+| `UploadSessionActivityGate.cs` | In-process (the api is one instance): no chunk write overlaps a complete, no second complete overlaps the first, and one holder at a time updates a session's bitmap |
+| `UploadSessionBackPressure.cs` | The 429 limits on opening a session: open per user, link, address and office; the staged-bytes quota (declared sizes, all offices); the staging drive's free-space floor |
 | `AppointmentPacket.cs` | Generated-PDF aggregate; one row per (TenantId, AppointmentId, Kind) |
 | `AppointmentPacketManager.cs` | `EnsureGeneratingAsync` / `MarkGeneratedAsync` / `MarkFailedAsync` / `ReplaceGeneratedFileAsync` |
 | `AppointmentPacketVersion.cs` | Append-only record of a packet file a re-render replaced; the packet counterpart of `AppointmentDocumentVersion` |
@@ -245,6 +248,11 @@ still matches OLD exactly.
   filtered; `EnsureGeneratingAsync` relies on it for safe upsert.
 - `PacketGeneratedEto` publish is deferred to `UoW.OnCompleted` inside the job to avoid
   the email handler querying the packet row before `MarkGeneratedAsync` commits.
+
+- **A chunked upload hands its held file to the same queue** (`DocumentScanQueue.StageHeldFileAsync`): the chunks are
+  written into a staged file as they arrive, so complete copies nothing. Unlike `StageAsync` it does not delete the
+  file when the request rolls back, because the session still owns it and the uploader can complete again.
+  The switch (`Uploads.LargeFilesEnabled`, per office, default off) is read when a session is CREATED, never later.
 
 ## Related
 
