@@ -35,6 +35,11 @@ export interface AppointmentPacketDto extends FullAuditedEntityDto<string> {
   errorMessage?: string | null;
 }
 
+export interface DownloadTicketDto {
+  ticket?: string;
+  expiresInSeconds?: number;
+}
+
 export interface MissingRequiredDocumentDto {
   documentId?: string;
   name?: string;
