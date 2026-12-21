@@ -22,7 +22,7 @@ import { AppointmentDocumentUrls } from '../appointment-documents/appointment-do
  */
 describe('MyDocumentsComponent', () => {
   let appointments: { getList: jasmine.Spy };
-  let docs: { getList: jasmine.Spy };
+  let docs: { getList: jasmine.Spy; issueDownloadTicket: jasmine.Spy };
   let http: { get: jasmine.Spy };
   let toaster: { error: jasmine.Spy };
   let router: { navigate: jasmine.Spy; navigateByUrl: jasmine.Spy };
@@ -56,7 +56,10 @@ describe('MyDocumentsComponent', () => {
 
   beforeEach(() => {
     appointments = { getList: jasmine.createSpy('getList') };
-    docs = { getList: jasmine.createSpy('docs.getList') };
+    docs = {
+      getList: jasmine.createSpy('docs.getList'),
+      issueDownloadTicket: jasmine.createSpy('docs.issueDownloadTicket'),
+    };
     toaster = { error: jasmine.createSpy('error') };
     http = { get: jasmine.createSpy('get') };
     router = {
@@ -72,7 +75,13 @@ describe('MyDocumentsComponent', () => {
         { provide: Router, useValue: router },
         { provide: BrandingService, useValue: { logoUrl: () => '', displayName: () => '' } },
         { provide: ToasterService, useValue: toaster },
-        { provide: AppointmentDocumentUrls, useValue: { build: () => '/dl' } },
+        {
+          provide: AppointmentDocumentUrls,
+          useValue: {
+            build: () => '/dl',
+            buildTicketDownload: (t: string) => `/document-download/${t}`,
+          },
+        },
         {
           provide: ConfigStateService,
           useValue: {
@@ -164,26 +173,50 @@ describe('MyDocumentsComponent', () => {
     return el;
   }
 
-  it('downloads the clicked document as a file named after it', () => {
+  it('downloads through a one-time ticket: a plain link the browser streams to disk', () => {
     const el = openFirstWithDoc();
-    http.get.and.returnValue(of({ body: new Blob(['x']) }));
-    spyOn(URL, 'createObjectURL').and.returnValue('blob:test');
-    spyOn(URL, 'revokeObjectURL');
-    let saved = '';
+    docs.issueDownloadTicket.and.returnValue(of({ ticket: 'tkt-1', expiresInSeconds: 60 }));
     let href = '';
+    let rel = '';
+    let named = '';
+    let connected = false;
     spyOn(HTMLAnchorElement.prototype, 'click').and.callFake(function (this: HTMLAnchorElement) {
-      saved = this.download;
-      href = this.href;
+      href = this.getAttribute('href') ?? '';
+      rel = this.rel;
+      named = this.download;
+      connected = this.isConnected;
     });
     el.querySelector<HTMLElement>('.md__dl')!.click();
-    expect(http.get.calls.mostRecent().args[0]).toBe('/dl');
-    expect(saved).toBe('Report.pdf');
-    expect(href).toBe('blob:test');
+    expect(docs.issueDownloadTicket.calls.mostRecent().args.slice(0, 2)).toEqual(['a1', 'd1']);
+    expect(href).toBe('/document-download/tkt-1');
+    expect(rel).toBe('noopener noreferrer');
+    // The server's Content-Disposition names the file; a cross-origin download attribute is ignored.
+    expect(named).toBe('');
+    expect(connected).toBeTrue();
+    expect(http.get).not.toHaveBeenCalled();
+    expect(document.querySelectorAll('a[href^="/document-download/"]').length).toBe(0);
   });
 
-  it('shows an error toast and saves nothing when the download fails', () => {
+  it("asks for the ticket without ABP's own error dialog, so the toast is the only message", () => {
     const el = openFirstWithDoc();
-    http.get.and.returnValue(throwError(() => ({ status: 403 })));
+    docs.issueDownloadTicket.and.returnValue(of({ ticket: 'tkt-1', expiresInSeconds: 60 }));
+    spyOn(HTMLAnchorElement.prototype, 'click');
+    el.querySelector<HTMLElement>('.md__dl')!.click();
+    expect(docs.issueDownloadTicket.calls.mostRecent().args[2]).toEqual({ skipHandleError: true });
+  });
+
+  it('shows an error toast and follows nothing when the ticket cannot be issued', () => {
+    const el = openFirstWithDoc();
+    docs.issueDownloadTicket.and.returnValue(throwError(() => ({ status: 403 })));
+    const click = spyOn(HTMLAnchorElement.prototype, 'click');
+    el.querySelector<HTMLElement>('.md__dl')!.click();
+    expect(toaster.error).toHaveBeenCalledWith('Could not download document.');
+    expect(click).not.toHaveBeenCalled();
+  });
+
+  it('shows an error toast and follows nothing when the server returns no ticket', () => {
+    const el = openFirstWithDoc();
+    docs.issueDownloadTicket.and.returnValue(of({}));
     const click = spyOn(HTMLAnchorElement.prototype, 'click');
     el.querySelector<HTMLElement>('.md__dl')!.click();
     expect(toaster.error).toHaveBeenCalledWith('Could not download document.');

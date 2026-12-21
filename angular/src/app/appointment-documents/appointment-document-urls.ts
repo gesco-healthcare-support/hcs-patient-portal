@@ -36,6 +36,15 @@ export class AppointmentDocumentUrls {
   }
 
   /**
+   * Returns the absolute URL that redeems a one-time download ticket. Mirrors
+   * <c>DocumentDownloadController.RedeemAsync</c> (anonymous; the ticket is the credential).
+   */
+  buildTicketDownload(ticket: string): string {
+    const base = this.environmentService.getApiUrl('Default') ?? '';
+    return `${base}/api/app/document-download/${encodeURIComponent(ticket)}`;
+  }
+
+  /**
    * Returns the absolute URL for downloading one rendered packet (DOCX for
    * Phase 1, PDF once Phase 2's DOCX->PDF conversion lands). Mirrors the
    * per-kind route added in Phase 1D.9

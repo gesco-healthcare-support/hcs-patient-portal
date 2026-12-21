@@ -7,6 +7,7 @@ import { ToasterService } from '@abp/ng.theme.shared';
 import { AppointmentDocumentsComponent } from './appointment-documents.component';
 import { AppointmentDocumentService } from '../proxy/appointment-documents/appointment-document.service';
 import { AppointmentDocumentUrls } from './appointment-document-urls';
+import { DocumentTicketDownloader } from './document-ticket-downloader';
 import { DocumentStatus } from '../proxy/appointment-documents/document-status.enum';
 import { RequiredDocumentState } from '../proxy/appointment-documents/required-document-state.enum';
 import type { AppointmentDocumentDto } from '../proxy/appointment-documents/models';
@@ -34,6 +35,7 @@ describe('AppointmentDocumentsComponent surfaces', () => {
   let rest: { request: jasmine.Spy };
   let http: { get: jasmine.Spy };
   let urls: { build: jasmine.Spy };
+  let downloader: { download: jasmine.Spy };
   let granted: boolean;
   let changed: number;
 
@@ -67,6 +69,7 @@ describe('AppointmentDocumentsComponent surfaces', () => {
       get: jasmine.createSpy('get').and.returnValue(of({ body: new Blob(['x']) })),
     };
     urls = { build: jasmine.createSpy('build').and.returnValue('https://api.test/doc') };
+    downloader = { download: jasmine.createSpy('download').and.returnValue(of(undefined)) };
 
     TestBed.configureTestingModule({
       imports: [AppointmentDocumentsComponent],
@@ -77,6 +80,7 @@ describe('AppointmentDocumentsComponent surfaces', () => {
         { provide: RestService, useValue: rest },
         { provide: AppointmentDocumentUrls, useValue: urls },
         { provide: HttpClient, useValue: http },
+        { provide: DocumentTicketDownloader, useValue: downloader },
       ],
     });
 
@@ -381,21 +385,20 @@ describe('AppointmentDocumentsComponent surfaces', () => {
   });
 
   describe('downloading', () => {
-    it('fetches the built url as a blob rather than opening a tab', () => {
+    it('downloads through a one-time ticket, never as a blob in memory', () => {
       /**
-       * A new tab carries no Authorization header, so window.open 401s under JWT auth.
-       * The fetch has to go through HttpClient for ABP's interceptor to attach the token.
+       * PR-5a: the whole file used to be fetched as a Blob through HttpClient. Now the panel asks
+       * the ticket downloader, which issues a ticket and lets the browser stream the file to disk.
        */
       const c = create();
       c.download(doc());
-      expect(urls.build).toHaveBeenCalledWith('appt-1', 'doc-1');
-      expect(http.get).toHaveBeenCalled();
-      expect(http.get.calls.mostRecent().args[1].responseType).toBe('blob');
+      expect(downloader.download).toHaveBeenCalledOnceWith('appt-1', 'doc-1');
+      expect(http.get).not.toHaveBeenCalled();
     });
 
     it('says so when the download fails', () => {
       const c = create();
-      http.get.and.returnValue(throwError(() => ({ status: 404 })));
+      downloader.download.and.returnValue(throwError(() => ({ status: 404 })));
       c.download(doc());
       expect(toaster.error).toHaveBeenCalledWith('Could not download document.');
     });
@@ -403,11 +406,11 @@ describe('AppointmentDocumentsComponent surfaces', () => {
     it('does nothing for a row with no id or without an appointment', () => {
       const c = create();
       c.download(doc({ id: undefined }));
-      expect(http.get).not.toHaveBeenCalled();
+      expect(downloader.download).not.toHaveBeenCalled();
 
       c.appointmentId = null;
       c.download(doc());
-      expect(http.get).not.toHaveBeenCalled();
+      expect(downloader.download).not.toHaveBeenCalled();
     });
   });
 

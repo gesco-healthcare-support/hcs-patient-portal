@@ -9,6 +9,9 @@ export interface AppointmentChangeLogDto {
   valueRedacted?: boolean;
   changeType?: string;
   changeTime?: string;
+  actionLabel?: string;
+  changedByName?: string | null;
+  changedByKind?: string | null;
 }
 
 export interface GetAppointmentChangeLogsInput extends PagedAndSortedResultRequestDto {
