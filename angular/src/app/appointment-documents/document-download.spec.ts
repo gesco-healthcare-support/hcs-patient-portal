@@ -45,18 +45,23 @@ function captureAnchors(): HTMLAnchorElement[] {
 describe('download helpers clean up their synthetic anchor (#628)', () => {
   afterEach(() => TestBed.resetTestingModule());
 
-  it('appointment-documents removes the anchor after clicking it', () => {
+  it('appointment-documents removes the ticket link after clicking it, and never makes a blob URL', () => {
     const anchors = captureAnchors();
+    const issueDownloadTicket = jasmine
+      .createSpy('issueDownloadTicket')
+      .and.returnValue(of({ ticket: 'tkt-9', expiresInSeconds: 60 }));
     TestBed.configureTestingModule({
       providers: [
         {
-          provide: HttpClient,
-          useValue: { get: () => of(new HttpResponse({ body: new Blob(['x']), status: 200 })) },
+          provide: AppointmentDocumentService,
+          useValue: { getList: () => of({ items: [] }), issueDownloadTicket },
         },
-        { provide: AppointmentDocumentService, useValue: { getList: () => of({ items: [] }) } },
         {
           provide: AppointmentDocumentUrls,
-          useValue: { buildDownload: () => '/doc', build: () => '/doc' },
+          useValue: {
+            buildTicketDownload: (t: string) => `/document-download/${t}`,
+            build: () => '/doc',
+          },
         },
         { provide: RestService, useValue: { request: () => of(null) } },
         { provide: PermissionService, useValue: { getGrantedPolicy: () => true } },
@@ -68,9 +73,11 @@ describe('download helpers clean up their synthetic anchor (#628)', () => {
 
     c.download({ id: 'doc-1', fileName: 'referral.pdf' } as never);
 
+    expect(issueDownloadTicket).toHaveBeenCalledWith('appt-1', 'doc-1', { skipHandleError: true });
     expect(anchors).toHaveSize(1);
-    expect(anchors[0].download).toBe('referral.pdf');
+    expect(anchors[0].getAttribute('href')).toBe('/document-download/tkt-9');
     expect(anchors[0].isConnected).toBeFalse();
+    expect(URL.createObjectURL).not.toHaveBeenCalled();
   });
 
   it('appointment-report removes the anchor after exporting', async () => {

@@ -1,4 +1,4 @@
-import type { AppointmentDocumentDto, MissingRequiredDocumentsResultDto, PatientPortalDocumentDto, RejectDocumentInput, UploadAppointmentDocumentForm } from './models';
+import type { AppointmentDocumentDto, DownloadTicketDto, MissingRequiredDocumentsResultDto, PatientPortalDocumentDto, RejectDocumentInput, UploadAppointmentDocumentForm } from './models';
 import { RestService, Rest } from '@abp/ng.core';
 import { Injectable, inject } from '@angular/core';
 import type { IActionResult } from '../microsoft/asp-net-core/mvc/models';
@@ -72,6 +72,14 @@ export class AppointmentDocumentService {
     this.restService.request<any, MissingRequiredDocumentsResultDto>({
       method: 'GET',
       url: `/api/app/appointments/${appointmentId}/documents/missing-required`,
+    },
+    { apiName: this.apiName,...config });
+  
+
+  issueDownloadTicket = (appointmentId: string, id: string, config?: Partial<Rest.Config>) =>
+    this.restService.request<any, DownloadTicketDto>({
+      method: 'POST',
+      url: `/api/app/appointments/${appointmentId}/documents/${id}/download-ticket`,
     },
     { apiName: this.apiName,...config });
   
