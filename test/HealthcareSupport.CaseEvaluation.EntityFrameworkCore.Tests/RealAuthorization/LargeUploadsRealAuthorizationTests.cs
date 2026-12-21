@@ -34,7 +34,7 @@ public class LargeUploadsRealAuthorizationTests : CaseEvaluationRealAuthorizatio
     private const string OfficeAdminRoleName = "F2-uploads-office-admin";
     private const string SupervisorRoleName = "F2-uploads-host-supervisor";
     private const string ManagerRoleName = "F2-uploads-host-manager";
-    private const string SecondOfficeName = "F2-uploads-office-b";
+    private const string SecondOfficeName = "f2-cleanup-uploads-office-b";
 
     private static readonly SemaphoreSlim FixtureLock = new(1, 1);
     private static bool _fixtureReady;
