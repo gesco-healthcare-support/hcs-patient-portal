@@ -9,18 +9,30 @@
 export const MAX_DOCUMENT_UPLOAD_BYTES = 10 * 1024 * 1024;
 
 /**
- * Allowed upload extensions. Mirrors the server `EnsureValidFileFormat`
- * allowlist (`AppointmentDocumentsAppService`) so the picker rejects unsupported
- * files before any round-trip.
+ * Allowed upload extensions. Mirrors the server allow-list (`UploadFileTypes` in the Application
+ * layer) so the picker rejects unsupported files before any round-trip. The server is
+ * authoritative: it also checks that the file's own bytes match its extension, opens .docx / .xlsx
+ * containers (no macros), checks the .doc and .txt content, and virus-scans every file, none of
+ * which a client can do. 2026-12-18 widened the list: PDF, Word (.docx, .doc), Excel (.xlsx),
+ * plain text, and TIFF / JPG / PNG / HEIC images. Not .xls, .zip, macro-enabled Office files or
+ * anything else; the cap stays 10 MB.
  */
 export const ALLOWED_DOCUMENT_EXTENSIONS: readonly string[] = [
   '.pdf',
   '.jpg',
   '.jpeg',
   '.png',
-  // Item G (2026-08-22): Word, as .docx ONLY. Not .docm (macro-enabled by definition) and not .doc
-  // (legacy OLE binary). This list is a convenience so the picker can reject early; the server is
-  // still authoritative and additionally opens the .docx container to confirm it really is a Word
-  // document with no vbaProject.bin, which no extension check can establish.
+  '.tif',
+  '.tiff',
+  '.heic',
   '.docx',
+  '.doc',
+  '.xlsx',
+  '.txt',
 ];
+
+/** The types, in words, for help text and error messages. Keep in step with the list above. */
+export const DOCUMENT_TYPES_HELP_TEXT = 'PDF, Word, Excel, text, TIFF, JPG, PNG or HEIC';
+
+/** The server's own advice for a type it does not accept, repeated here so the picker says it first. */
+export const DOCUMENT_TYPE_ADVICE = 'Please upload a PDF, Word, Excel, text or image file.';

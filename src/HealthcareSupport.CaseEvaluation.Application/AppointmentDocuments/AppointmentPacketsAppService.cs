@@ -7,11 +7,11 @@ using HealthcareSupport.CaseEvaluation.Appointments;
 using HealthcareSupport.CaseEvaluation.BlobContainers;
 using HealthcareSupport.CaseEvaluation.Permissions;
 using HealthcareSupport.CaseEvaluation.PhiAccess;
+using HealthcareSupport.CaseEvaluation.Uploads;
 using Microsoft.AspNetCore.Authorization;
 using Volo.Abp;
 using Volo.Abp.Application.Services;
 using Volo.Abp.Authorization;
-using Volo.Abp.BlobStoring;
 using Volo.Abp.Domain.Entities;
 using Volo.Abp.Domain.Repositories;
 
@@ -26,20 +26,20 @@ public class AppointmentPacketsAppService : CaseEvaluationAppService, IAppointme
 
     private readonly IRepository<AppointmentPacket, Guid> _packetRepository;
     private readonly IRepository<Appointment, Guid> _appointmentRepository;
-    private readonly IBlobContainer<AppointmentPacketsContainer> _blobContainer;
     private readonly AppointmentReadAccessGuard _readAccessGuard;
 
     public AppointmentPacketsAppService(
         IRepository<AppointmentPacket, Guid> packetRepository,
         IRepository<Appointment, Guid> appointmentRepository,
-        IBlobContainer<AppointmentPacketsContainer> blobContainer,
         AppointmentReadAccessGuard readAccessGuard)
     {
         _packetRepository = packetRepository;
         _appointmentRepository = appointmentRepository;
-        _blobContainer = blobContainer;
         _readAccessGuard = readAccessGuard;
     }
+
+    // PR-3: packets stream from storage through a bounded pipe, not into a MemoryStream first.
+    private IStoredObjectReader ObjectReader => LazyServiceProvider.LazyGetRequiredService<IStoredObjectReader>();
 
     [Authorize(CaseEvaluationPermissions.AppointmentPackets.Default)]
     public virtual async Task<AppointmentPacketDto?> GetByAppointmentAsync(Guid appointmentId)
@@ -100,14 +100,15 @@ public class AppointmentPacketsAppService : CaseEvaluationAppService, IAppointme
         // Recorded before the file is opened, so a failed log write leaves no open stream behind.
         await PhiAccessRecorder.RecordAsync(PhiAccessAction.PacketDownloaded,
             new PhiAccessTarget(null, appointmentId, packet.Id));
-        var stream = await _blobContainer.GetAsync(packet.BlobName);
-        if (stream == null)
+        var stored = await ObjectReader.OpenAsync<AppointmentPacketsContainer>(packet.BlobName);
+        if (stored == null)
         {
             throw new UserFriendlyException("Packet file is missing from storage.");
         }
         return new DownloadResult
         {
-            Content = stream,
+            Content = stored.Content,
+            ContentLength = stored.Length,
             FileName = $"appointment-packet-{appointmentId:N}.pdf",
             ContentType = "application/pdf",
         };
@@ -165,8 +166,8 @@ public class AppointmentPacketsAppService : CaseEvaluationAppService, IAppointme
 
         await PhiAccessRecorder.RecordAsync(PhiAccessAction.PacketDownloaded,
             new PhiAccessTarget(null, appointmentId, packet.Id));
-        var stream = await _blobContainer.GetAsync(packet.BlobName);
-        if (stream == null)
+        var stored = await ObjectReader.OpenAsync<AppointmentPacketsContainer>(packet.BlobName);
+        if (stored == null)
         {
             throw new UserFriendlyException("Packet file is missing from storage.");
         }
@@ -186,7 +187,8 @@ public class AppointmentPacketsAppService : CaseEvaluationAppService, IAppointme
 
         return new DownloadResult
         {
-            Content = stream,
+            Content = stored.Content,
+            ContentLength = stored.Length,
             FileName = fileName,
             ContentType = contentType,
         };

@@ -55,7 +55,9 @@ class NginxAccessLog(unittest.TestCase):
             fmt = log_format(text, FORMAT_NAME)
             with self.subTest(config=relative):
                 self.assertIsNotNone(fmt, f"{relative} declares no log_format {FORMAT_NAME}")
-                self.assertIn("$uri", fmt)
+                # The proxy template logs $portal_log_uri, which is $uri with the download ticket redacted
+                # (tests/python/test_nginx_download_ticket.py pins the map). The SPA's nginx logs $uri.
+                self.assertTrue("$uri" in fmt or "$portal_log_uri" in fmt, fmt)
                 for leaking in ("$request ", "$request\"", "$request_uri", "$args", "$query_string", "$http_referer"):
                     self.assertNotIn(leaking, fmt)
 

@@ -132,7 +132,9 @@ describe('PublicDocumentUploadComponent upload', () => {
       cmp.upload();
       expect(request).not.toHaveBeenCalled();
       expect(cmp.state).toBe('error');
-      expect(cmp.errorMessage).toBe('Please choose a PDF, Word (.docx), JPG, or PNG file.');
+      expect(cmp.errorMessage).toBe(
+        'Unsupported file type (.exe). Please upload a PDF, Word, Excel, text or image file.',
+      );
     });
 
     it('rejects a file over the 10 MB cap without calling out', () => {

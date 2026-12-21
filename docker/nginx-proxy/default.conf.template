@@ -90,7 +90,17 @@ ${TRUSTED_PROXY_REAL_IP_RECURSIVE}
 # declares `access_log ... main` at http level; a second http-level directive would ADD a log rather
 # than replace it, and a server block with no access_log of its own silently inherits `main`.
 # tests/python/test_nginx_access_log.py fails if a block is added without the line.
-log_format portal_noquery '$remote_addr - $remote_user [$time_local] "$request_method $uri $server_protocol" $status $body_bytes_sent "$http_user_agent" "$http_x_forwarded_for" $host $request_time';
+#
+# The one-time download link carries its TICKET as a path segment (/api/app/document-download/{ticket}),
+# so a plain $uri would write a live credential into the access log. $portal_log_uri is $uri with that
+# segment replaced. The match is case-insensitive because ASP.NET Core routing is. Every other path is
+# logged unchanged.
+map $uri $portal_log_uri {
+    default $uri;
+    ~*^/api/app/document-download/ "/api/app/document-download/REDACTED";
+}
+
+log_format portal_noquery '$remote_addr - $remote_user [$time_local] "$request_method $portal_log_uri $server_protocol" $status $body_bytes_sent "$http_user_agent" "$http_x_forwarded_for" $host $request_time';
 
 map $http_upgrade $connection_upgrade {
     default upgrade;
@@ -109,6 +119,10 @@ limit_req_zone $binary_remote_addr zone=api_per_ip:10m rate=20r/s;
 limit_req_zone $binary_remote_addr zone=auth_per_ip:10m rate=10r/s;
 # Modest ceiling for the MinIO S3 vhost: one legitimate client (the Case Tracker) syncing documents.
 limit_req_zone $binary_remote_addr zone=minio_per_ip:10m rate=50r/s;
+# The anonymous one-time download link (PR-3). Its own zone, so a flood of ticket guesses never spends
+# the API bucket and the app's per-address limiter (60/minute) has a coarser one in front of it.
+# A clinic behind one address redeems a handful in a row; 60 r/m with a burst of 20 is far above that.
+limit_req_zone $binary_remote_addr zone=download_ticket_per_ip:10m rate=60r/m;
 
 # Credential-accepting endpoints on the AuthServer get a MUCH tighter ceiling than the generic
 # auth_per_ip zone above, which at 10 r/s allows roughly 860,000 password guesses a day per address.
@@ -271,6 +285,35 @@ server {
     ssl_certificate_key /etc/nginx/certs/wildcard.key;
 
     client_max_body_size 15m;
+
+    # The one-time download link (PR-3). `^~` so it wins over any regex location. Differences from
+    # `location /`, each on purpose:
+    #  - proxy_buffering off: the file streams through; nginx must not spool a 2 GB download to disk;
+    #  - Cache-Control no-store and Referrer-Policy no-referrer: the URL is a credential for 60 seconds,
+    #    so nothing may cache the response or leak the link as a referer;
+    #  - its own limit_req zone IN ADDITION to api_per_ip (a limit_req in a location replaces the inherited
+    #    ones, so both are listed);
+    #  - HSTS repeated: an add_header in a location discards every add_header inherited from the server.
+    # nginx's own error_log still prints the request line for a refused or failed request. The ticket is
+    # single use and lasts 60 seconds, so that line is a spent credential; the access log redacts it.
+    location ^~ /api/app/document-download/ {
+        limit_req zone=api_per_ip burst=200 nodelay;
+        limit_req zone=download_ticket_per_ip burst=20 nodelay;
+        add_header Strict-Transport-Security "max-age=86400" always;
+        add_header Cache-Control "no-store" always;
+        add_header Referrer-Policy "no-referrer" always;
+        proxy_buffering off;
+        proxy_read_timeout 300s;
+        proxy_pass http://api:8080;
+        proxy_http_version 1.1;
+        proxy_set_header Host              $host;
+        proxy_set_header X-Real-IP         $remote_addr;
+        proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-Host  $host;
+        proxy_set_header Upgrade           $http_upgrade;
+        proxy_set_header Connection        $connection_upgrade;
+    }
 
     location / {
         proxy_pass http://api:8080;

@@ -27,4 +27,12 @@ public static class AppointmentDocumentConsts
     /// Kestrel/multipart framework cap returns a raw 413.
     /// </summary>
     public const long MaxFileSizeBytes = 10L * 1024L * 1024L;
+
+    /// <summary>
+    /// The honest ceiling for a single upload once resumable chunked upload ships (release 2 of the
+    /// upload rework): about 2 GB. UNUSED until then -- nothing reads this value today, and every
+    /// upload path is still capped at <see cref="MaxFileSizeBytes"/>. Declared now so the two numbers
+    /// sit side by side and the later change is a switch, not a hunt.
+    /// </summary>
+    public const long UploadCeilingBytes = 2_000_000_000L;
 }
