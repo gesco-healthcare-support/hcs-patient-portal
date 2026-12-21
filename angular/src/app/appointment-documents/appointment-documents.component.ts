@@ -13,7 +13,6 @@ import {
   inject,
 } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import { HttpClient } from '@angular/common/http';
 import { FormsModule } from '@angular/forms';
 import { ToasterService } from '@abp/ng.theme.shared';
 import { PermissionService, RestService } from '@abp/ng.core';
@@ -26,7 +25,7 @@ import {
 import { RequiredDocumentState } from '../proxy/appointment-documents/required-document-state.enum';
 import { LookupDto } from '../proxy/shared/models';
 import { DocumentStatus } from '../proxy/appointment-documents/document-status.enum';
-import { AppointmentDocumentUrls } from './appointment-document-urls';
+import { DocumentTicketDownloader } from './document-ticket-downloader';
 import {
   canBeReplaced,
   isBeingChecked,
@@ -148,8 +147,7 @@ export class AppointmentDocumentsComponent implements OnChanges, OnDestroy {
   // hand-edited buildDownloadUrl helper does not survive regeneration.
   // See docs/research/proxy-regen-doc-flow-fix.md (Q2).
   private readonly restService = inject(RestService);
-  private readonly urls = inject(AppointmentDocumentUrls);
-  private readonly http = inject(HttpClient);
+  private readonly ticketDownloader = inject(DocumentTicketDownloader);
 
   documents: AppointmentDocumentDto[] = [];
   isLoading = false;
@@ -566,24 +564,9 @@ export class AppointmentDocumentsComponent implements OnChanges, OnDestroy {
     if (!this.appointmentId || !doc.id || isNotCleared(doc.status)) {
       return;
     }
-    const url = this.urls.build(this.appointmentId, doc.id);
-    // window.open(url, '_blank') is broken under JWT auth -- the new tab
-    // does not carry the Authorization header. Fetch as Blob via HttpClient
-    // (the ABP auth interceptor adds Bearer) and trigger the download via a
-    // synthesised anchor click.
-    this.http.get(url, { responseType: 'blob', observe: 'response' }).subscribe({
-      next: (resp) => {
-        const blob = resp.body!;
-        const objectUrl = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = objectUrl;
-        a.download = doc.fileName ?? 'document';
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        // Revoke after the click is dispatched.
-        setTimeout(() => URL.revokeObjectURL(objectUrl), 0);
-      },
+    // A one-time ticket, then a plain link: the browser streams the file to disk instead of
+    // holding it in memory as a Blob. See DocumentTicketDownloader.
+    this.ticketDownloader.download(this.appointmentId, doc.id).subscribe({
       error: () => {
         this.toaster.error('Could not download document.');
       },
