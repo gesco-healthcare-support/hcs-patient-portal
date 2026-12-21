@@ -51,6 +51,7 @@ public class ControllerDelegationTests
         "AppointmentDocumentController.DeleteAsync(Guid,Guid)",
         "AppointmentDocumentController.DownloadAsync(Guid,Guid)",
         "AppointmentDocumentController.GetListAsync(Guid)",
+        "AppointmentDocumentController.IssueDownloadTicketAsync(Guid,Guid)",
         "AppointmentDocumentController.RejectAsync(Guid,Guid,RejectDocumentInput)",
         "AppointmentDocumentController.ReplaceRejectedAsync(Guid,Guid,UploadAppointmentDocumentForm)",
         "AppointmentDocumentController.UploadAsync(Guid,UploadAppointmentDocumentForm)",
@@ -58,6 +59,7 @@ public class ControllerDelegationTests
         "AppointmentDocumentController.UploadPackageAsync(Guid,Guid,UploadAppointmentDocumentForm)",
         "AppointmentPacketController.DownloadAsync(Guid)",
         "AppointmentPacketController.DownloadByKindAsync(Guid,PacketKind)",
+        "DocumentDownloadController.RedeemAsync(String)",
         "PublicDocumentUploadController.UploadByVerificationCodeAsync(Guid,Guid,UploadAppointmentDocumentForm)",
 
         // ShapingControllersTests.cs

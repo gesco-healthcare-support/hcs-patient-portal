@@ -29,8 +29,17 @@ The other containers (logos, signatures, master documents) still scan inside the
 | `UploadStagingUnavailableException.cs` | Thrown by `OpenRead` when the held-files folder is missing or unreadable, so the check waits instead of calling the upload lost |
 | `UploadStagingOptions.cs` | `UploadStaging:RootPath`; production is the api's `uploadstaging` volume |
 | `UploadStagingStartupCheck.cs` | Refuses to start the api outside Development unless the staging path is a mounted, writable volume |
+| `IStoredObjectReader.cs` | Seam for opening a stored file as a forward-only stream (downloads), plus `StoredObject` (stream and known length) |
+| `MinioStoredObjectReader.cs` | Streams an object out of MinIO through a bounded pipe, using ABP's own bucket and key naming so keys match what `SaveAsync` wrote; falls back to `IBlobContainer` for a non-MinIO container |
+| `BoundedPipeStream.cs` | Turns the SDK's push-style callback into a pull-style stream with a 1 MB cap in between; a producer failure throws in the reader, and disposing it cancels the copy |
 
 ## Gotchas
+
+- **Downloads stream; uploads do not use this.** ABP's `IBlobContainer.GetAsync` copies the whole object into a
+  `MemoryStream`, which at the 2 GB ceiling would be a 2 GB allocation inside a 2 GB api container.
+  `IStoredObjectReader` is the download path (documents, packets, the one-time ticket). The test rigs replace it
+  with a reader that goes through `IBlobContainer`, so no test needs MinIO; the pipe itself is covered by
+  `BoundedPipeStreamTests`.
 
 - **The staging path must be the mounted volume.** A held file written into the container's own disk would vanish
   at the next deploy. `HostingConfigValidator` (with `requireUploadStaging`) stops the api at startup instead.

@@ -5,6 +5,7 @@ using System.Reflection;
 using HealthcareSupport.CaseEvaluation.EntityFrameworkCore.MultiOffice;
 using HealthcareSupport.CaseEvaluation.EntityFrameworkCore.RealAuthorization;
 using HealthcareSupport.CaseEvaluation.Integration.CaseTracker.SqlServer;
+using HealthcareSupport.CaseEvaluation.Uploads;
 using Shouldly;
 using Xunit;
 
@@ -46,6 +47,12 @@ public class TestCollectionAllowlistTests
         // fixture is created once for the group, so there is one container and its classes run
         // sequentially. Serial is the point here rather than a cost.
         SqlServerCollection.Name,
+
+        // 2026-12-18 (PR-3): one class that MEASURES process-wide allocation while streaming 256 MB
+        // through the download pipe. Any other test running beside it would inflate the number and
+        // make the bound flaky, so it runs on its own. No database, no container: serial is the point,
+        // and it is a single test, so the cost is a few seconds.
+        AllocationMeasurementCollection.Name,
     };
 
     [Fact]

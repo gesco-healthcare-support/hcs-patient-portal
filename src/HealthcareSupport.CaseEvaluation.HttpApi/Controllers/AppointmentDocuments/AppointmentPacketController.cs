@@ -39,7 +39,7 @@ public class AppointmentPacketController : AbpController
     public virtual async Task<IActionResult> DownloadAsync(Guid appointmentId)
     {
         var result = await _service.DownloadAsync(appointmentId);
-        return File(result.Content, result.ContentType, result.FileName);
+        return DownloadResponse.File(this, result);
     }
 
     [HttpGet("list")]
@@ -52,6 +52,6 @@ public class AppointmentPacketController : AbpController
     public virtual async Task<IActionResult> DownloadByKindAsync(Guid appointmentId, PacketKind kind)
     {
         var result = await _service.DownloadByKindAsync(appointmentId, kind);
-        return File(result.Content, result.ContentType, result.FileName);
+        return DownloadResponse.File(this, result);
     }
 }
