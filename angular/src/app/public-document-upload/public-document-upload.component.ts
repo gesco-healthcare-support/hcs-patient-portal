@@ -4,6 +4,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { ActivatedRoute } from '@angular/router';
 import { RestService } from '@abp/ng.core';
 import { ALLOWED_DOCUMENT_EXTENSIONS } from '../appointment-documents/document-upload.constants';
+import { unsupportedTypeMessage } from '../appointment-documents/document-upload.validation';
 import { FileDropZoneDirective } from '../appointment-documents/file-drop-zone.directive';
 
 type UploadState = 'idle' | 'uploading' | 'success' | 'error';
@@ -139,7 +140,7 @@ export class PublicDocumentUploadComponent {
 
     const extension = this.selectedFile.name.split('.').pop()?.toLowerCase() ?? '';
     if (!this.acceptedExtensions.includes(extension)) {
-      this.fail('Please choose a PDF, Word (.docx), JPG, or PNG file.');
+      this.fail(unsupportedTypeMessage(extension ? `.${extension}` : ''));
       return;
     }
     if (this.selectedFile.size > this.maxBytes) {

@@ -299,9 +299,10 @@ public class AppointmentDocumentsAppService : CaseEvaluationAppService, IAppoint
 
         // W2-11: magic-byte validation BEFORE any blob save. Browser-supplied
         // ContentType + extension are trivially spoofable; the file header
-        // is part of the file itself. Limited to PDF/JPG/PNG to match the
-        // packet merge path's supported formats.
-        EnsureValidFileFormat(content, fileName);
+        // is part of the file itself. 2026-12-18: the accepted types are the
+        // rows of UploadFileTypes, and the content type stored is that row's,
+        // never the browser's.
+        contentType = EnsureValidFileFormat(content, fileName);
 
         var tenantSegment = _currentTenant.Id?.ToString("N") ?? "host";
         var blobName = $"{tenantSegment}/{appointmentId:N}/{Guid.NewGuid():N}";
@@ -487,7 +488,7 @@ public class AppointmentDocumentsAppService : CaseEvaluationAppService, IAppoint
         var roleNames = await ResolveCurrentUserRoleNamesAsync();
         DocumentUploadGate.EnsureCreatorIsAttorney(appointment, CurrentUser.Id, roleNames);
 
-        EnsureValidFileFormat(content, fileName);
+        contentType = EnsureValidFileFormat(content, fileName);
 
         var tenantSegment = _currentTenant.Id?.ToString("N") ?? "host";
         var blobName = $"{tenantSegment}/{appointmentId:N}/{Guid.NewGuid():N}";
@@ -588,7 +589,7 @@ public class AppointmentDocumentsAppService : CaseEvaluationAppService, IAppoint
         }
         EnsureFileSizeWithinLimit(fileSize);
 
-        EnsureValidFileFormat(content, fileName);
+        contentType = EnsureValidFileFormat(content, fileName);
 
         var tenantSegment = _currentTenant.Id?.ToString("N") ?? "host";
         var newBlobName = $"{tenantSegment}/{document.AppointmentId:N}/{Guid.NewGuid():N}";
@@ -953,95 +954,54 @@ public class AppointmentDocumentsAppService : CaseEvaluationAppService, IAppoint
     }
 
     /// <summary>
-    /// Item G (2026-08-22) -- Word is allowed as <c>.docx</c> ONLY.
-    ///
-    /// <para><c>.docm</c> is macro-enabled by definition and <c>.doc</c> is the legacy OLE compound
-    /// binary with the worst macro and parser history, so neither is on the list. A valid
-    /// <c>.docx</c> cannot carry a VBA project and remain a valid <c>.docx</c>.</para>
+    /// 2026-12-18 -- the type check for every upload path. The rule (which extensions, which header,
+    /// which deeper check) is <see cref="UploadFileTypes"/>; this maps its verdict to the message the
+    /// uploader sees and returns the content type to STORE for the accepted file, so the browser's
+    /// own claim is never what lands on the row or reaches the Case Tracker.
     /// </summary>
-    private static readonly string[] AllowedExtensions = { ".pdf", ".jpg", ".jpeg", ".png", ".docx" };
-
-    private static void EnsureValidFileFormat(Stream stream, string fileName)
+    private string EnsureValidFileFormat(Stream stream, string fileName)
     {
-        var extension = Path.GetExtension(fileName).ToLowerInvariant();
-        if (!AllowedExtensions.Contains(extension))
+        var verdict = UploadFileTypes.Inspect(stream, fileName);
+        if (verdict.Outcome == UploadFileOutcome.Accepted)
         {
-            throw new UserFriendlyException(
-                "Only PDF, Word (.docx) and image formats (JPG, PNG) are accepted.",
-                code: CaseEvaluationDomainErrorCodes.AppointmentDocumentInvalidFileFormat);
+            return verdict.ContentType;
         }
 
-        if (!stream.CanSeek)
-        {
-            return;
-        }
-
-        var magic = new byte[8];
-        stream.Seek(0, SeekOrigin.Begin);
-        var read = stream.Read(magic, 0, magic.Length);
-        stream.Seek(0, SeekOrigin.Begin);
-
-        if (read < 4)
+        if (verdict.Outcome == UploadFileOutcome.Empty)
         {
             throw new UserFriendlyException(
                 "File is empty or corrupted.",
                 code: CaseEvaluationDomainErrorCodes.AppointmentDocumentFileEmpty);
         }
 
-        bool isPdf = magic[0] == 0x25 && magic[1] == 0x50 && magic[2] == 0x44 && magic[3] == 0x46;
-        bool isJpeg = magic[0] == 0xFF && magic[1] == 0xD8 && magic[2] == 0xFF;
-        bool isPng = magic[0] == 0x89 && magic[1] == 0x50 && magic[2] == 0x4E && magic[3] == 0x47;
-
-        // OOXML is a ZIP container, so the header is PK\x03\x04 -- identical to any other archive.
-        // Four bytes therefore prove nothing here, which is exactly why .docx gets a container check
-        // instead of a magic-byte check.
-        bool isZip = magic[0] == 0x50 && magic[1] == 0x4B && magic[2] == 0x03 && magic[3] == 0x04;
-
-        if (extension == ".docx")
-        {
-            if (!isZip)
-            {
-                throw new UserFriendlyException(
-                    "That file is not a valid Word document.",
-                    code: CaseEvaluationDomainErrorCodes.AppointmentDocumentInvalidFileFormat);
-            }
-            EnsureValidDocxContainer(stream);
-            return;
-        }
-
-        if (!(isPdf || isJpeg || isPng))
-        {
-            throw new UserFriendlyException(
-                "File format is not supported. Please upload a valid PDF, Word or image file.",
-                code: CaseEvaluationDomainErrorCodes.AppointmentDocumentInvalidFileFormat);
-        }
+        throw new UserFriendlyException(
+            RefusalMessage(verdict),
+            code: CaseEvaluationDomainErrorCodes.AppointmentDocumentInvalidFileFormat);
     }
 
-    /// <summary>
-    /// Item G (2026-08-22) -- maps <see cref="DocxContainerValidator"/>'s verdict onto the message
-    /// the uploader sees. The rule itself lives in that class so it can be tested without ABP DI.
-    /// </summary>
-    private static void EnsureValidDocxContainer(Stream stream)
+    private string RefusalMessage(UploadFileVerdict verdict)
     {
-        var verdict = DocxContainerValidator.Inspect(stream);
-        if (verdict == DocxContainerVerdict.Valid)
+        const string prefix = "CaseEvaluation:AppointmentDocument.";
+        var office = verdict.Type?.OfficeLabel;
+        var isExcel = verdict.Extension == ".xlsx";
+        return verdict.Outcome switch
         {
-            return;
-        }
-
-        var message = verdict switch
-        {
-            DocxContainerVerdict.MacroEnabled =>
-                "That Word document contains macros and was not accepted. Save it as a .docx without macros and try again.",
-            DocxContainerVerdict.TooManyEntries =>
-                "That Word document has an unusual internal structure and was not accepted.",
-            DocxContainerVerdict.TooLarge =>
-                "That Word document expands to an unreasonable size and was not accepted.",
-            _ => "That file is not a valid Word document.",
+            UploadFileOutcome.ZipNotAccepted => L[prefix + "ZipNotAccepted"],
+            UploadFileOutcome.XlsNotAccepted => L[prefix + "XlsNotAccepted"],
+            UploadFileOutcome.NoExtension => L[prefix + "NoExtension"],
+            UploadFileOutcome.MacroEnabled => L[prefix + (isExcel ? "MacroEnabledExcel" : "MacroEnabledWord")],
+            UploadFileOutcome.UnusualStructure => L[prefix + "UnusualStructure", office ?? string.Empty],
+            UploadFileOutcome.TooExpanded => L[prefix + "TooExpanded", office ?? string.Empty],
+            UploadFileOutcome.TextEncodingNotSupported => L[prefix + "TextEncodingNotSupported"],
+            UploadFileOutcome.NotReallyThatType => L[prefix + "NotReallyThatType", verdict.Type?.Label ?? string.Empty],
+            _ => L[prefix + "TypeNotAccepted", DisplayExtension(verdict.Extension)],
         };
+    }
 
-        throw new UserFriendlyException(
-            message,
-            code: CaseEvaluationDomainErrorCodes.AppointmentDocumentInvalidFileFormat);
+    /// <summary>The user's own extension, shown back in a message: capped and stripped of control characters.</summary>
+    private static string DisplayExtension(string extension)
+    {
+        var cleaned = new string(extension.Where(c => !char.IsControl(c)).Take(12).ToArray());
+        return cleaned;
     }
 }
