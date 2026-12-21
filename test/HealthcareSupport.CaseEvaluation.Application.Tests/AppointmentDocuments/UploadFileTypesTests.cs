@@ -449,22 +449,58 @@ public class UploadFileTypesTests
     [Fact]
     public void Eight_bit_data_that_is_mostly_high_bytes_is_refused_with_the_encoding_advice()
     {
-        // Cyrillic in Windows-1251 and similar: every other byte is high.
-        var mostlyHigh = Bytes(0xCF, 0xF0, 0xE8, 0xE2, 0xE5, 0xF2, 0x20, 0xEC, 0xE8, 0xF0, 0x21);
+        // Cyrillic in Windows-1251 and similar: every other byte is high. Long enough for the share
+        // check to apply.
+        Inspect(Blob(300, high: 300), "notes.txt").Outcome.ShouldBe(UploadFileOutcome.TextEncodingNotSupported);
+        Inspect(Blob(2000, high: 1000), "notes.txt").Outcome.ShouldBe(UploadFileOutcome.TextEncodingNotSupported);
+    }
 
-        Inspect(mostlyHigh, "notes.txt").Outcome.ShouldBe(UploadFileOutcome.TextEncodingNotSupported);
+    /// <summary>ASCII filler with <paramref name="high"/> bytes of 0xE9 spread through it, <paramref name="total"/> bytes long.</summary>
+    private static MemoryStream Blob(int total, int high, params (int At, byte Value)[] extra)
+    {
+        var bytes = Enumerable.Repeat((byte)'a', total).ToArray();
+        for (var i = 0; i < high; i++)
+        {
+            bytes[i * total / high] = 0xE9;
+        }
+
+        foreach (var (at, value) in extra)
+        {
+            bytes[at] = value;
+        }
+
+        return new MemoryStream(bytes);
     }
 
     [Fact]
     public void The_high_byte_share_is_judged_at_exactly_the_stated_threshold()
     {
         UploadFileTypes.MaxLegacyTextHighBytePercent.ShouldBe(30);
+        UploadFileTypes.MinBytesForLegacyTextShareCheck.ShouldBe(256);
 
-        // 10 bytes: 3 high is 30% (accepted), 4 high is 40% (refused).
-        Inspect(Bytes(0x61, 0xE9, 0x62, 0xE9, 0x63, 0xE9, 0x64, 0x65, 0x66, 0x67), "a.txt")
+        // 300 bytes: 90 high is 30% (accepted), 91 high is just over (refused).
+        Inspect(Blob(300, high: 90), "a.txt").Outcome.ShouldBe(UploadFileOutcome.Accepted);
+        Inspect(Blob(300, high: 91), "a.txt").Outcome.ShouldBe(UploadFileOutcome.TextEncodingNotSupported);
+    }
+
+    [Fact]
+    public void A_very_short_text_file_is_not_judged_by_its_accent_share()
+    {
+        // "Resume" and "Cafe: ca va" with their accents: mostly accented letters, and plainly text.
+        Inspect(Latin1("R\u00E9sum\u00E9"), "notes.txt").Outcome.ShouldBe(UploadFileOutcome.Accepted);
+        Inspect(Latin1("Caf\u00E9: \u00E7a va"), "notes.txt").Outcome.ShouldBe(UploadFileOutcome.Accepted);
+        Inspect(Latin1("Caf\u00E9: \u00E7a va"), "notes.txt").ContentType.ShouldBe("text/plain");
+
+        // An accent-dense note of about 200 bytes, half of it high bytes.
+        Inspect(Latin1(string.Concat(Enumerable.Repeat("\u00E9t\u00E9 ", 50))), "notes.txt")
             .Outcome.ShouldBe(UploadFileOutcome.Accepted);
-        Inspect(Bytes(0x61, 0xE9, 0x62, 0xE9, 0x63, 0xE9, 0x64, 0xE9, 0x66, 0x67), "a.txt")
-            .Outcome.ShouldBe(UploadFileOutcome.TextEncodingNotSupported);
+
+        // The minimum is a size, not a free pass: one byte under it passes, at it the share applies.
+        Inspect(Blob(255, high: 255), "a.txt").Outcome.ShouldBe(UploadFileOutcome.Accepted);
+        Inspect(Blob(256, high: 256), "a.txt").Outcome.ShouldBe(UploadFileOutcome.TextEncodingNotSupported);
+
+        // Short files are still refused for control bytes, at any size.
+        Inspect(Blob(100, high: 10, (5, 0x01), (6, 0x02)), "a.txt").Outcome.ShouldBe(UploadFileOutcome.NotReallyThatType);
     }
 
     [Fact]
@@ -477,10 +513,10 @@ public class UploadFileTypesTests
     [Fact]
     public void Text_that_is_not_utf8_and_not_plausibly_eight_bit_is_refused_with_the_encoding_advice()
     {
-        Inspect(Bytes(0x61, 0xFF, 0xFE, 0x62), "notes.txt").Outcome.ShouldBe(UploadFileOutcome.TextEncodingNotSupported);
+        Inspect(Blob(400, high: 200), "notes.txt").Outcome.ShouldBe(UploadFileOutcome.TextEncodingNotSupported);
 
-        // The same invalid bytes with control bytes mixed in are binary.
-        Inspect(Bytes(0x61, 0xFF, 0x01, 0x02, 0x62), "notes.txt").Outcome.ShouldBe(UploadFileOutcome.NotReallyThatType);
+        // The same bytes with control bytes mixed in are binary.
+        Inspect(Blob(400, high: 200, (10, 0x01), (11, 0x02)), "notes.txt").Outcome.ShouldBe(UploadFileOutcome.NotReallyThatType);
     }
 
     [Fact]
@@ -574,10 +610,11 @@ public class UploadFileTypesTests
     }
 
     [Fact]
-    public void A_character_cut_off_at_the_very_end_of_a_short_file_IS_an_error()
+    public void A_character_cut_off_at_the_very_end_of_a_short_file_is_read_as_eight_bit_text()
     {
-        // Not UTF-8, and half of it is high bytes, so it is not plausible 8-bit text either.
-        Inspect(Bytes(0x61, 0xC3), "short.txt").Outcome.ShouldBe(UploadFileOutcome.TextEncodingNotSupported);
+        // Not UTF-8. Too short for the accent share to be judged, so it reads as 8-bit text ("a" and
+        // a capital A with a tilde) and is accepted.
+        Inspect(Bytes(0x61, 0xC3), "short.txt").Outcome.ShouldBe(UploadFileOutcome.Accepted);
     }
 
     [Theory]

@@ -462,6 +462,15 @@ public static class UploadFileTypes
     /// </summary>
     public const int MaxLegacyTextHighBytePercent = 30;
 
+    /// <summary>
+    /// The share cap above is applied only to a window of at least this many bytes. A shorter file
+    /// (a single accented word, or "Cafe: ca va" written with its accents) can legitimately be
+    /// mostly accented letters, and has no room for a meaningful binary payload: it is still
+    /// virus-checked by clamd, and the NUL and control-byte rules, which apply at every size,
+    /// already refuse binary-looking content.
+    /// </summary>
+    public const int MinBytesForLegacyTextShareCheck = 256;
+
     private static bool HighByteShareIsPlausible(byte[] b, int n)
     {
         var high = 0;
@@ -473,7 +482,7 @@ public static class UploadFileTypes
             }
         }
 
-        return high * 100 <= n * MaxLegacyTextHighBytePercent;
+        return n < MinBytesForLegacyTextShareCheck || high * 100 <= n * MaxLegacyTextHighBytePercent;
     }
 
     private static bool HasNoBinaryControlBytes(byte[] b, int n)
