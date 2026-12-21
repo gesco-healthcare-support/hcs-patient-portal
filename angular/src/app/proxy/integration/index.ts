@@ -2,6 +2,7 @@ import * as CaseTracker from './case-tracker';
 export * from './case-tracker-attendance.service';
 export * from './case-tracker-dead-letter.service';
 export * from './case-tracker-feed.service';
+export * from './case-tracker-forms.service';
 export * from './case-tracker-missing-intakes.service';
 export * from './case-tracker-offices.service';
 export * from './case-tracker-push.service';
