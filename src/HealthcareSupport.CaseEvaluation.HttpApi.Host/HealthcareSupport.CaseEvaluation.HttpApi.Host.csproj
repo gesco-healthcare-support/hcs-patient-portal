@@ -11,6 +11,14 @@
   <ItemGroup>
     <PackageReference Include="AspNetCore.HealthChecks.UI" Version="9.0.0" />
     <PackageReference Include="KubernetesClient" Version="18.0.5"/>
+    <!-- YamlDotNet 18.1.2: KubernetesClient 18.0.5 pulls YamlDotNet 16.3.0, flagged by NuGetAudit NU1903 since
+         2026-12 (GHSA-r5w3-c3gf-w53h, high: recursive node hashing can exhaust the stack; affects versions
+         before 18.1.2), which fails every restore. No KubernetesClient release depends on 18.1.2 yet (the newest
+         needs 18.1.0). Nothing in this solution calls KubernetesClient or YamlDotNet (a template reference
+         since the initial commit), so the major-version jump changes no running code. Pinned here, beside the
+         package that brings it, rather than in Directory.Build.props: only the two hosts and the test projects
+         that reference them have it, and they pick this version up through the project reference. -->
+    <PackageReference Include="YamlDotNet" Version="18.1.2" />
     <PackageReference Include="IdentityModel" Version="7.0.0" />
     <PackageReference Include="AspNetCore.HealthChecks.UI.Client" Version="9.0.0" />
     <PackageReference Include="AspNetCore.HealthChecks.UI.InMemory.Storage" Version="9.0.0" />
