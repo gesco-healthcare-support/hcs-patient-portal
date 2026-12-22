@@ -129,8 +129,23 @@ public class ClamdUploadScannerTests
     {
         var port = UnusedPort();
 
-        await Should.ThrowAsync<UploadScanUnavailableException>(
+        var ex = await Should.ThrowAsync<UploadScanUnavailableException>(
             () => ScannerFor(port).ScanAsync(new MemoryStream(Bytes(16))));
+        ex.ShouldNotBeOfType<UploadScanTimedOutException>("a scanner that cannot be reached is not the file's fault");
+    }
+
+    /// <summary>
+    /// A budget that runs out before clamd is even reached is an outage, not a slow file: it must never count
+    /// towards quarantining the file. A zero budget is cancelled before the connect, which makes this exact.
+    /// </summary>
+    [Fact]
+    public async Task A_budget_that_ends_before_the_connection_is_made_is_an_outage_not_a_slow_scan()
+    {
+        await using var clamd = FakeClamd.Replying("stream: OK\0");
+
+        var ex = await Should.ThrowAsync<UploadScanUnavailableException>(
+            () => ScannerFor(clamd.Port).ScanAsync(new MemoryStream(Bytes(16)), TimeSpan.Zero));
+        ex.ShouldNotBeOfType<UploadScanTimedOutException>();
     }
 
     [Fact]
@@ -139,7 +154,9 @@ public class ClamdUploadScannerTests
         await using var clamd = FakeClamd.Hanging();
         var started = DateTime.UtcNow;
 
-        await Should.ThrowAsync<UploadScanUnavailableException>(
+        // clamd took the connection and the file but never answered: a timeout the background check counts
+        // against the file, still a kind of "unavailable" so a request-time scan refuses exactly as before.
+        await Should.ThrowAsync<UploadScanTimedOutException>(
             () => ScannerFor(clamd.Port, timeoutSeconds: 1).ScanAsync(new MemoryStream(Bytes(16))));
 
         (DateTime.UtcNow - started).ShouldBeLessThan(TimeSpan.FromSeconds(15));

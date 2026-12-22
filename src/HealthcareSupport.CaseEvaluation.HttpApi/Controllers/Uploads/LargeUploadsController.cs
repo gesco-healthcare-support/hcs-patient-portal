@@ -39,12 +39,3 @@ public class LargeUploadsController : AbpController
         return _service.SetAsync(officeId, input.Enabled, input.MaxMegabytes);
     }
 }
-
-/// <summary>The body of the switch call.</summary>
-public class LargeUploadsSetInput
-{
-    public bool Enabled { get; set; }
-
-    /// <summary>The largest file in megabytes, 11 to 2048.</summary>
-    public int MaxMegabytes { get; set; }
-}

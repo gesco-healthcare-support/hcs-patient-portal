@@ -598,6 +598,7 @@ internal static class CaseEvaluationSharedModelConfiguration
             b.Property(x => x.Signature).HasColumnName("Signature").HasMaxLength(HealthcareSupport.CaseEvaluation.AppointmentDocuments.DocumentScanConsts.SignatureMaxLength);
             b.Property(x => x.Attempts).HasColumnName("Attempts");
             b.Property(x => x.LastAttemptAt).HasColumnName("LastAttemptAt");
+            b.Property(x => x.ScanTimeouts).HasColumnName("ScanTimeouts");
             b.Property(x => x.CompletedAt).HasColumnName("CompletedAt");
             b.Property(x => x.StuckAlertedAt).HasColumnName("StuckAlertedAt");
             b.HasIndex(x => new { x.State, x.CreationTime });

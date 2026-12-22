@@ -21,6 +21,7 @@ The other containers (logos, signatures, master documents) still scan inside the
 | `ClamdOptions.cs` | Host, port and timeout settings for clamd |
 | `UploadScanResult.cs` | Clean or infected outcome of one scan |
 | `UploadScanUnavailableException.cs` | Raised when clamd cannot be reached (fail closed) |
+| `UploadScanTimedOutException.cs` | A kind of the above: clamd took the file but gave no verdict in time. The background check counts these and quarantines the file as too complex after `DocumentScanConsts.MaxScanTimeouts`; an unreachable clamd is never counted |
 | `ScanningMinioBlobProvider.cs` | MinIO blob provider that scans before storing; skips only a `PreScannedStream` |
 | `ScanSignatureLogText.cs` | Strips control characters from a clamd signature before it is logged (no log forging) |
 | `PreScannedStream.cs` | `internal sealed` wrapper marking a held file the background check just scanned clean, so it is not scanned twice. Only this assembly can create it |

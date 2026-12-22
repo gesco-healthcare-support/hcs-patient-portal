@@ -643,6 +643,28 @@ public class EfCoreChunkedUploadTests
     }
 
     [Fact]
+    public async Task An_aborted_or_expired_session_gives_its_reserved_bytes_back_to_the_quota()
+    {
+        await SetOfficeAsync(true);
+        var appointmentId = await CreateAppointmentAsync();
+        _options.StagedQuotaBytes = 2L * 1000 * 1000 * 1000;
+        var first = await CreateSessionAsync(UserA, appointmentId, "TEST-0.pdf", 1_000_000_000);
+        var second = await CreateSessionAsync(UserA, appointmentId, "TEST-1.pdf", 1_000_000_000);
+        (await CatchAsync(() => CreateSessionAsync(UserB, appointmentId, "TEST-2.pdf", 1_000_000_000)))
+            .Code.ShouldBe(CaseEvaluationDomainErrorCodes.UploadsStagingQuotaReached);
+
+        // Abort frees its reservation at once.
+        await AbortAsync(UserA, appointmentId, first.SessionId);
+        (await CreateSessionAsync(UserB, appointmentId, "TEST-2.pdf", 1_000_000_000)).ShouldNotBeNull();
+        (await CatchAsync(() => CreateSessionAsync(UserB, appointmentId, "TEST-3.pdf", 1_000_000_000)))
+            .Code.ShouldBe(CaseEvaluationDomainErrorCodes.UploadsStagingQuotaReached);
+
+        // So does a session idle past its time, even before the housekeeping job has swept it.
+        await BackdateAsync(second.SessionId, "LastActivityAt", DateTime.UtcNow.AddHours(-49));
+        (await CreateSessionAsync(UserB, appointmentId, "TEST-3.pdf", 1_000_000_000)).ShouldNotBeNull();
+    }
+
+    [Fact]
     public async Task A_staging_drive_with_less_than_15_percent_free_refuses_new_sessions()
     {
         await SetOfficeAsync(true);

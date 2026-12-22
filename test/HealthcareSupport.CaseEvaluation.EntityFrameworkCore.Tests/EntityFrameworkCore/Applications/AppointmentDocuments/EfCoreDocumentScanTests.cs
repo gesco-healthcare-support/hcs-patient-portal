@@ -198,6 +198,57 @@ public class EfCoreDocumentScanTests
     }
 
     [Fact]
+    public async Task A_scan_that_runs_out_of_time_is_retried_with_a_growing_budget_then_quarantined_as_too_complex()
+    {
+        var appointmentId = await CreateAppointmentAsync();
+        var dto = await UploadAsync(appointmentId, "TEST-slow.pdf");
+        var scan = await QueuedScanAsync(dto.Id);
+        _scanner.Next = () => throw new UploadScanTimedOutException("TEST: clamd took the file but gave no verdict in time");
+
+        (await ProcessAsync(scan!.Id)).ShouldBe(DocumentScanOutcome.ScanTimedOut);
+        (await DocumentAsync(dto.Id)).Status.ShouldBe(DocumentStatus.Scanning);
+        (await QueuedScanAsync(dto.Id))!.ScanTimeouts.ShouldBe(1);
+        _mail.Sent.ShouldBeEmpty();
+
+        (await ProcessAsync(scan.Id)).ShouldBe(DocumentScanOutcome.ScanTimedOut);
+        (await QueuedScanAsync(dto.Id))!.ScanTimeouts.ShouldBe(2);
+        _mail.Sent.ShouldBeEmpty();
+
+        (await ProcessAsync(scan.Id)).ShouldBe(DocumentScanOutcome.TooComplex);
+
+        (await DocumentAsync(dto.Id)).Status.ShouldBe(DocumentStatus.Quarantined);
+        (await QueuedScanAsync(dto.Id)).ShouldBeNull("the check is finished, not left to loop");
+        await _storage.DidNotReceiveWithAnyArgs().SaveAsync(default!, default(Stream)!, default, default);
+        var problem = _mail.Sent.ShouldHaveSingleItem();
+        problem.Variables["UploadProblemNextStep"]!.ToString()!.ShouldContain("split");
+        problem.Variables["UploadProblemDetail"]!.ToString()!.ShouldNotContain("found a virus");
+
+        // Each try had a longer budget than the one before: x1, x2, x3 of the base for this size.
+        var expected = DocumentScanConsts.ScanTimeoutFor(PdfBytes.Length);
+        _scanner.Budgets.ShouldBe(new[] { expected, expected * 2, expected * 3 });
+    }
+
+    [Fact]
+    public async Task A_scanner_that_cannot_be_reached_never_counts_towards_quarantine_however_often_it_fails()
+    {
+        var appointmentId = await CreateAppointmentAsync();
+        var dto = await UploadAsync(appointmentId, "TEST-down.pdf");
+        var scan = await QueuedScanAsync(dto.Id);
+        _scanner.Next = () => throw new UploadScanUnavailableException("TEST: clamd down");
+
+        for (var i = 0; i < DocumentScanConsts.MaxScanTimeouts + 2; i++)
+        {
+            (await ProcessAsync(scan!.Id)).ShouldBe(DocumentScanOutcome.ScannerUnavailable);
+        }
+
+        var waiting = await QueuedScanAsync(dto.Id);
+        waiting.ShouldNotBeNull("still queued, so the sweep keeps trying and the stuck alert can fire");
+        waiting.ScanTimeouts.ShouldBe(0);
+        (await DocumentAsync(dto.Id)).Status.ShouldBe(DocumentStatus.Scanning);
+        _mail.Sent.ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task A_held_file_lost_before_its_check_is_UploadLost_and_never_described_as_a_virus()
     {
         var appointmentId = await CreateAppointmentAsync();
@@ -606,7 +657,13 @@ public class EfCoreDocumentScanTests
             return Next();
         }
 
-        public Task<UploadScanResult> ScanAsync(Stream content, TimeSpan timeout, CancellationToken cancellationToken = default) =>
-            ScanAsync(content, cancellationToken);
+        /// <summary>The budget each background scan was given, in order.</summary>
+        public List<TimeSpan> Budgets { get; } = new();
+
+        public Task<UploadScanResult> ScanAsync(Stream content, TimeSpan timeout, CancellationToken cancellationToken = default)
+        {
+            Budgets.Add(timeout);
+            return ScanAsync(content, cancellationToken);
+        }
     }
 }

@@ -1225,6 +1225,10 @@ namespace HealthcareSupport.CaseEvaluation.TenantMigrations
                         .HasColumnType("int")
                         .HasColumnName("ReplacedFileStatus");
 
+                    b.Property<int>("ScanTimeouts")
+                        .HasColumnType("int")
+                        .HasColumnName("ScanTimeouts");
+
                     b.Property<string>("Signature")
                         .HasMaxLength(200)
                         .HasColumnType("nvarchar(200)")

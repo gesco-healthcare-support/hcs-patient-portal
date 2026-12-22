@@ -34,10 +34,28 @@ public static class DocumentScanConsts
     /// <summary>A held file with no queued check older than this is an orphan and is removed.</summary>
     public static readonly TimeSpan OrphanAfter = TimeSpan.FromDays(2);
 
+    /// <summary>The longest any one scan attempt may take, however large the file and however many tries it has had.</summary>
+    public static readonly TimeSpan MaxScanTimeout = TimeSpan.FromMinutes(30);
+
     /// <summary>
-    /// Scan budget for a file of <paramref name="sizeBytes"/>: 60 seconds plus one second per 10 MB,
-    /// so a 2 GB file gets about 4.5 minutes and a small one keeps a short budget.
+    /// After this many attempts in which clamd was reached but gave no verdict in time, the file is quarantined as
+    /// too complex to check (Levon, 2026-12-17) instead of being tried for ever. A clamd that cannot be reached is
+    /// not counted here: those checks stay queued with no limit and raise the stuck alert.
     /// </summary>
-    public static TimeSpan ScanTimeoutFor(long sizeBytes) =>
-        TimeSpan.FromSeconds(60 + Math.Max(0, sizeBytes) / (10L * 1000L * 1000L));
+    public const int MaxScanTimeouts = 3;
+
+    /// <summary>The signature recorded for a file quarantined because every scan of it ran out of time.</summary>
+    public const string ScanTimeLimitSignature = LimitsExceededSignaturePrefix + ".ScanTime";
+
+    /// <summary>
+    /// Scan budget for a file of <paramref name="sizeBytes"/> that has already timed out
+    /// <paramref name="priorTimeouts"/> times: 60 seconds plus one second per 2 MB, times the attempt number
+    /// (x1, x2, x3), never more than <see cref="MaxScanTimeout"/>. A 2 GB file gets about 17 minutes on its first try.
+    /// </summary>
+    public static TimeSpan ScanTimeoutFor(long sizeBytes, int priorTimeouts = 0)
+    {
+        var baseSeconds = 60L + Math.Max(0, sizeBytes) / (2L * 1000L * 1000L);
+        var seconds = baseSeconds * (Math.Max(0, priorTimeouts) + 1);
+        return TimeSpan.FromSeconds(Math.Min(seconds, (long)MaxScanTimeout.TotalSeconds));
+    }
 }
