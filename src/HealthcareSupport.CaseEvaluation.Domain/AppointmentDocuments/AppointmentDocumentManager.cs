@@ -59,7 +59,8 @@ public class AppointmentDocumentManager : DomainService
         long fileSize,
         Guid uploadedByUserId,
         Guid? appointmentDocumentTypeId = null,
-        string? otherDocumentTypeName = null)
+        string? otherDocumentTypeName = null,
+        long maxFileSizeBytes = AppointmentDocumentConsts.MaxFileSizeBytes)
     {
         Check.NotNull(appointmentId, nameof(appointmentId));
         if (appointmentId == Guid.Empty)
@@ -70,9 +71,11 @@ public class AppointmentDocumentManager : DomainService
         {
             throw new UserFriendlyException("File is empty.");
         }
-        if (fileSize > AppointmentDocumentConsts.MaxFileSizeBytes)
+        // The cap is the 10 MB of the single-request upload unless the caller names a larger one. Only the
+        // chunked upload (release 2) does, with the 2 GB ceiling it has already enforced.
+        if (fileSize > maxFileSizeBytes)
         {
-            throw new UserFriendlyException($"File exceeds the {AppointmentDocumentConsts.MaxFileSizeBytes / (1024 * 1024)} MB upload cap.");
+            throw new UserFriendlyException($"File exceeds the {maxFileSizeBytes / (1024 * 1024)} MB upload cap.");
         }
 
         var entity = new AppointmentDocument(

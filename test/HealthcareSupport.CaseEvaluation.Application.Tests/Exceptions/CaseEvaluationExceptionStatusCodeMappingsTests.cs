@@ -1,4 +1,5 @@
 using System.Net;
+using HealthcareSupport.CaseEvaluation.AppointmentDocuments;
 using HealthcareSupport.CaseEvaluation.Exceptions;
 using Shouldly;
 using Volo.Abp.AspNetCore.ExceptionHandling;
@@ -196,7 +197,47 @@ public class CaseEvaluationExceptionStatusCodeMappingsTests
         options.ErrorCodeToHttpStatusCodeMappings[
             CaseEvaluationDomainErrorCodes.DocumentUploadLost
         ].ShouldBe(HttpStatusCode.Conflict);
-        options.ErrorCodeToHttpStatusCodeMappings.Count.ShouldBe(5);
+        // 5 above plus the 16 chunked-upload codes MapUploadScanCodes now adds (release 2), pinned below.
+        options.ErrorCodeToHttpStatusCodeMappings.Count.ShouldBe(21);
+    }
+
+    /// <summary>
+    /// Release 2, large uploads: every code the chunked upload throws has a status, or ABP answers 403 and the SPA
+    /// shows nothing. The six wait codes are 429 (the controller adds Retry-After).
+    /// </summary>
+    [Fact]
+    public void MapLargeUploadCodes_EveryCodeHasItsStatus()
+    {
+        var options = new AbpExceptionHttpStatusCodeOptions();
+
+        CaseEvaluationExceptionStatusCodeMappings.MapLargeUploadCodes(options);
+
+        var map = options.ErrorCodeToHttpStatusCodeMappings;
+        map[CaseEvaluationDomainErrorCodes.UploadsLargeFilesNotEnabled].ShouldBe(HttpStatusCode.BadRequest);
+        map[CaseEvaluationDomainErrorCodes.UploadsFileTooLarge].ShouldBe(HttpStatusCode.RequestEntityTooLarge);
+        map[CaseEvaluationDomainErrorCodes.UploadsOfficeLimitExceeded].ShouldBe(HttpStatusCode.BadRequest);
+        map[CaseEvaluationDomainErrorCodes.UploadsMaxMegabytesInvalid].ShouldBe(HttpStatusCode.BadRequest);
+        map[CaseEvaluationDomainErrorCodes.UploadsSessionNotFound].ShouldBe(HttpStatusCode.NotFound);
+        map[CaseEvaluationDomainErrorCodes.UploadsSessionNotOpen].ShouldBe(HttpStatusCode.BadRequest);
+        map[CaseEvaluationDomainErrorCodes.UploadsChunkInvalid].ShouldBe(HttpStatusCode.BadRequest);
+        map[CaseEvaluationDomainErrorCodes.UploadsIncomplete].ShouldBe(HttpStatusCode.BadRequest);
+        map[CaseEvaluationDomainErrorCodes.UploadsSizeMismatch].ShouldBe(HttpStatusCode.BadRequest);
+        map[CaseEvaluationDomainErrorCodes.UploadsChunkStillArriving].ShouldBe(HttpStatusCode.Conflict);
+        foreach (var wait in new[]
+        {
+            CaseEvaluationDomainErrorCodes.UploadsTooManyOpenForUser,
+            CaseEvaluationDomainErrorCodes.UploadsTooManyOpenForOffice,
+            CaseEvaluationDomainErrorCodes.UploadsTooManyOpenForLink,
+            CaseEvaluationDomainErrorCodes.UploadsTooManyOpenForAddress,
+            CaseEvaluationDomainErrorCodes.UploadsStagingQuotaReached,
+            CaseEvaluationDomainErrorCodes.UploadsDiskSpaceLow,
+        })
+        {
+            map[wait].ShouldBe(HttpStatusCode.TooManyRequests);
+            UploadSessionConsts.IsBackPressureCode(wait).ShouldBeTrue();
+        }
+
+        map.Count.ShouldBe(16);
     }
 
     /// <summary>

@@ -62,16 +62,25 @@ public class ClamdUploadScanner : IUploadScanner, ITransientDependency
         var startPosition = content.CanSeek ? content.Position : (long?)null;
         using var timeoutSource = new CancellationTokenSource(timeout);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutSource.Token);
+        var exchange = new ExchangeProgress();
 
         try
         {
-            var reply = await ExchangeAsync(content, linked.Token);
+            var reply = await ExchangeAsync(content, exchange, linked.Token);
             return Interpret(reply);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && exchange.Connected)
+        {
+            // clamd took the connection and the file, it just did not finish in time: the file's own fault (too
+            // big or too complex for the budget), which the background check counts towards quarantine.
+            throw new UploadScanTimedOutException(
+                $"clamd gave no verdict within {timeout.TotalSeconds:0} seconds.");
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
+            // Never connected: the scanner is down or unreachable, which is not the file's fault.
             throw new UploadScanUnavailableException(
-                $"clamd gave no verdict within {timeout.TotalSeconds:0} seconds.");
+                $"clamd could not be reached within {timeout.TotalSeconds:0} seconds.");
         }
         catch (Exception ex) when (ex is SocketException or IOException)
         {
@@ -86,10 +95,17 @@ public class ClamdUploadScanner : IUploadScanner, ITransientDependency
         }
     }
 
-    private async Task<string> ExchangeAsync(Stream content, CancellationToken cancellationToken)
+    /// <summary>Whether the exchange got as far as a connected clamd, so a timeout can be told from an outage.</summary>
+    private sealed class ExchangeProgress
+    {
+        public bool Connected { get; set; }
+    }
+
+    private async Task<string> ExchangeAsync(Stream content, ExchangeProgress progress, CancellationToken cancellationToken)
     {
         using var client = new TcpClient();
         await client.ConnectAsync(_options.Host!, _options.Port, cancellationToken);
+        progress.Connected = true;
         var network = client.GetStream();
 
         await network.WriteAsync(Encoding.ASCII.GetBytes(Command), cancellationToken);

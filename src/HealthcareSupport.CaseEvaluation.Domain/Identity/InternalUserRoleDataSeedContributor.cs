@@ -358,6 +358,11 @@ public class InternalUserRoleDataSeedContributor : IDataSeedContributor, ITransi
         // admin role receives it from ABP's permission seeding). The host Supervisor below does NOT.
         yield return $"{Group}.CaseTrackerIntegration.ManageConnection";
 
+        // 2026-12-21 -- large file uploads: see the per-office switch, and turn it on or off. IT Admin and
+        // the host admin only (the admin role receives both from ABP's permission seeding).
+        yield return $"{Group}.Uploads";
+        yield return $"{Group}.Uploads.ManageLargeFiles";
+
         // 2026-09-28 -- the technical consoles (job dashboard, health UI), host side. IT Admin only:
         // they can trigger, requeue and delete jobs for every office, a technical power.
         yield return $"{Group}.BackgroundJobsDashboard";
@@ -478,6 +483,10 @@ public class InternalUserRoleDataSeedContributor : IDataSeedContributor, ITransi
         // gates nothing on the host side any more.
         yield return $"{Group}.CaseTrackerIntegration";
         yield return $"{Group}.Appointments.ViewIntegrationDeadLetters";
+
+        // 2026-12-21 -- the host Supervisor SEES whether an office has large uploads on, but cannot change
+        // it: ManageLargeFiles is deliberately not granted here.
+        yield return $"{Group}.Uploads";
 
         // 2026-11-05 -- stop emails to an external person (one case or all cases) and turn them back on.
         yield return $"{Group}.EmailStops";
