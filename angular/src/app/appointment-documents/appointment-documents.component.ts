@@ -16,6 +16,15 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ToasterService } from '@abp/ng.theme.shared';
 import { PermissionService, RestService } from '@abp/ng.core';
+import { ChunkedUploadProgressComponent } from './chunked-upload-progress.component';
+import { ChunkedUploader } from './chunked-uploader';
+import {
+  ChunkedUploadError,
+  ChunkedUploadHandle,
+  ChunkedUploadRequest,
+} from './chunked-upload.models';
+import { fileTooLargeMessage, uploadLimitText } from './document-upload-routing';
+import { UploadPolicyService } from './upload-policy.service';
 import { AppointmentDocumentService } from '../proxy/appointment-documents/appointment-document.service';
 import {
   AppointmentDocumentDto,
@@ -72,7 +81,13 @@ export const SCAN_POLL_MAX_MS = 30 * 60_000;
   selector: 'app-appointment-documents',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.Default,
-  imports: [PacificDatePipe, CommonModule, FormsModule, FileDropZoneDirective],
+  imports: [
+    PacificDatePipe,
+    CommonModule,
+    FormsModule,
+    FileDropZoneDirective,
+    ChunkedUploadProgressComponent,
+  ],
   templateUrl: './appointment-documents.component.html',
   styles: [
     `
@@ -148,6 +163,13 @@ export class AppointmentDocumentsComponent implements OnChanges, OnDestroy {
   // See docs/research/proxy-regen-doc-flow-fix.md (Q2).
   private readonly restService = inject(RestService);
   private readonly ticketDownloader = inject(DocumentTicketDownloader);
+  // Large uploads (release 2): a file over 10 MB goes in chunks, only when the office has switched it on.
+  private readonly uploader = inject(ChunkedUploader);
+  private readonly policy = inject(UploadPolicyService);
+
+  /** The chunked upload in flight (new document or replacement), or null. */
+  chunkedHandle: ChunkedUploadHandle | null = null;
+  chunkedLabel: string | null = null;
 
   documents: AppointmentDocumentDto[] = [];
   isLoading = false;
@@ -313,6 +335,8 @@ export class AppointmentDocumentsComponent implements OnChanges, OnDestroy {
 
   ngOnDestroy(): void {
     this.stopPolling();
+    // Leaving the page keeps the server session, so choosing the same file again resumes.
+    this.chunkedHandle?.detach();
   }
 
   /**
@@ -436,8 +460,9 @@ export class AppointmentDocumentsComponent implements OnChanges, OnDestroy {
     if (!this.appointmentId || !this.selectedFile || this.isUploading) {
       return;
     }
-    if (this.selectedFile.size > this.maxBytes) {
-      this.toaster.error(`File exceeds the ${this.maxBytes / (1024 * 1024)} MB upload cap.`);
+    const choice = this.policy.choose(this.selectedFile.size);
+    if (choice.route === 'single' && this.selectedFile.size > choice.limitBytes) {
+      this.toaster.error(this.oversizeMessage(choice.limitBytes));
       return;
     }
     if (
@@ -445,6 +470,30 @@ export class AppointmentDocumentsComponent implements OnChanges, OnDestroy {
       !this.otherDocumentTypeName.trim()
     ) {
       this.toaster.error('Enter a label for the "Other" document type.');
+      return;
+    }
+
+    if (choice.route === 'chunked') {
+      this.isUploading = true;
+      this.startChunked(
+        {
+          file: this.selectedFile,
+          target: { kind: 'signed', appointmentId: this.appointmentId },
+          fields: {
+            documentName: this.documentName.trim() || this.selectedFile.name,
+            appointmentDocumentTypeId:
+              this.selectedDocumentTypeId && this.selectedDocumentTypeId !== this.OTHER_TYPE_VALUE
+                ? this.selectedDocumentTypeId
+                : null,
+            otherDocumentTypeName:
+              this.selectedDocumentTypeId === this.OTHER_TYPE_VALUE
+                ? this.otherDocumentTypeName.trim()
+                : null,
+          },
+        },
+        this.selectedFile.name,
+        (already) => this.onUploadSucceeded(already),
+      );
       return;
     }
 
@@ -468,28 +517,84 @@ export class AppointmentDocumentsComponent implements OnChanges, OnDestroy {
         { apiName: 'Default' },
       )
       .subscribe({
-        next: () => {
-          this.toaster.success(
-            'Document uploaded. We are checking it for viruses; it will be ready shortly.',
-          );
-          this.documentName = '';
-          this.isDocumentNameAutoDerived = false;
-          this.selectedFile = null;
-          this.selectedDocumentTypeId = '';
-          this.otherDocumentTypeName = '';
-          const input = document.getElementById('document-file-input') as HTMLInputElement | null;
-          if (input) {
-            input.value = '';
-          }
-          this.refresh();
-          this.documentsChanged.emit();
-          this.documentProvided.emit();
-          this.isUploading = false;
-        },
+        next: () => this.onUploadSucceeded(),
         error: () => {
           this.isUploading = false;
         },
       });
+  }
+
+  /** What happens after a new document went up, by either route: toast, clear the form, refresh, tell the parent. */
+  private onUploadSucceeded(alreadyUploaded = false): void {
+    this.toaster.success(
+      alreadyUploaded
+        ? 'This file was already uploaded.'
+        : 'Document uploaded. We are checking it for viruses; it will be ready shortly.',
+    );
+    this.documentName = '';
+    this.isDocumentNameAutoDerived = false;
+    this.selectedFile = null;
+    this.selectedDocumentTypeId = '';
+    this.otherDocumentTypeName = '';
+    const input = document.getElementById('document-file-input') as HTMLInputElement | null;
+    if (input) {
+      input.value = '';
+    }
+    this.refresh();
+    this.documentsChanged.emit();
+    this.documentProvided.emit();
+    this.isUploading = false;
+  }
+
+  /** The text for a file over the office limit: today's words while large files are off. */
+  private oversizeMessage(limitBytes: number): string {
+    return limitBytes === this.maxBytes
+      ? `File exceeds the ${this.maxBytes / (1024 * 1024)} MB upload cap.`
+      : fileTooLargeMessage(limitBytes);
+  }
+
+  /** "2 GB" when the office has large files on, else null (nothing new is shown while the switch is off). */
+  get largeFileLimitText(): string | null {
+    const limit = this.policy.limitBytes();
+    return limit > this.maxBytes ? uploadLimitText(limit) : null;
+  }
+
+  /**
+   * Starts a chunked upload and shows its progress bar with Cancel. A failure shows the plain message and
+   * leaves the form filled, so choosing Upload again carries on where it stopped (resume).
+   *
+   * <p>A resumed NEW-document upload keeps the document name, type and label typed on its first attempt:
+   * those live on the server's session and are deliberately never kept in the browser.</p>
+   */
+  private startChunked(
+    request: ChunkedUploadRequest,
+    label: string,
+    onSuccess: (alreadyUploaded: boolean) => void,
+  ): void {
+    const handle = this.uploader.start(request);
+    this.chunkedHandle = handle;
+    this.chunkedLabel = label;
+    handle.result$.subscribe({
+      next: (outcome) => onSuccess(outcome.alreadyUploaded),
+      error: (err: ChunkedUploadError) => {
+        this.toaster.error(err.userMessage);
+        this.endChunked(handle);
+      },
+      complete: () => this.endChunked(handle),
+    });
+  }
+
+  private endChunked(handle: ChunkedUploadHandle): void {
+    if (this.chunkedHandle === handle) {
+      this.chunkedHandle = null;
+      this.chunkedLabel = null;
+    }
+    this.isUploading = false;
+    this.replacingDoc = null;
+  }
+
+  cancelChunked(): void {
+    this.chunkedHandle?.cancel();
   }
 
   /**
@@ -526,14 +631,27 @@ export class AppointmentDocumentsComponent implements OnChanges, OnDestroy {
       this.replacingDoc = null;
       return;
     }
-    if (file.size > this.maxBytes) {
-      this.toaster.error(`File exceeds the ${this.maxBytes / (1024 * 1024)} MB upload cap.`);
+    const choice = this.policy.choose(file.size);
+    if (choice.route === 'single' && file.size > choice.limitBytes) {
+      this.toaster.error(this.oversizeMessage(choice.limitBytes));
       this.replacingDoc = null;
+      return;
+    }
+    this.replacingDoc = doc;
+    if (choice.route === 'chunked') {
+      this.startChunked(
+        {
+          file,
+          target: { kind: 'signed', appointmentId: this.appointmentId },
+          fields: { replaceDocumentId: doc.id },
+        },
+        `Replacement for ${doc.documentName ?? file.name}`,
+        (already) => this.onReplacementSucceeded(already),
+      );
       return;
     }
     const form = new FormData();
     form.append('file', file, file.name);
-    this.replacingDoc = doc;
     this.restService
       .request<FormData, AppointmentDocumentDto>(
         {
@@ -544,19 +662,23 @@ export class AppointmentDocumentsComponent implements OnChanges, OnDestroy {
         { apiName: 'Default' },
       )
       .subscribe({
-        next: () => {
-          this.toaster.success(
-            'Replacement uploaded. We are checking it for viruses; it will be ready shortly.',
-          );
-          this.replacingDoc = null;
-          this.refresh();
-          this.documentsChanged.emit();
-          this.documentProvided.emit();
-        },
+        next: () => this.onReplacementSucceeded(),
         error: () => {
           this.replacingDoc = null;
         },
       });
+  }
+
+  private onReplacementSucceeded(alreadyUploaded = false): void {
+    this.toaster.success(
+      alreadyUploaded
+        ? 'This file was already uploaded.'
+        : 'Replacement uploaded. We are checking it for viruses; it will be ready shortly.',
+    );
+    this.replacingDoc = null;
+    this.refresh();
+    this.documentsChanged.emit();
+    this.documentProvided.emit();
   }
 
   download(doc: AppointmentDocumentDto): void {
