@@ -361,6 +361,12 @@ public class IntakeDocumentEntry
     /// <summary>Null for packets -- the portal does not store a packet size.</summary>
     public long? FileSize { get; set; }
 
+    /// <summary>
+    /// Lower-case hex SHA-256 of the exact stored bytes, taken when the file was scanned and stored; a new value
+    /// after a replacement. Null for documents stored before it existed, and for packets (not hashed yet).
+    /// </summary>
+    public string? Sha256 { get; set; }
+
     /// <summary>Document: always Accepted (only accepted uploads are listed). Packet: Generated.</summary>
     public string Status { get; set; } = string.Empty;
 
