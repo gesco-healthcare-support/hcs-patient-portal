@@ -9,8 +9,10 @@ namespace HealthcareSupport.CaseEvaluation.Controllers.AppointmentDocuments;
 /// (5 per hour) and per-address limiter match only POSTs whose path contains <c>/upload-by-code/</c>
 /// (<c>IsDocumentUploadByCodePath</c>), so:</para>
 /// <list type="bullet">
-/// <item>session create and complete (POST) are counted, two per upload attempt;</item>
-/// <item>the chunk PUTs, the status GET and the abort DELETE are not, because they are not POSTs.</item>
+/// <item>session create (POST) is counted, once per upload attempt;</item>
+/// <item>complete (POST) is NOT counted: <c>IsDocumentUploadByCodePath</c> excludes paths ending in <c>/complete</c>,
+/// so a party is not held to two large files an hour;</item>
+/// <item>the chunk PUTs, the status GET and the abort DELETE are not counted, because they are not POSTs.</item>
 /// </list>
 /// <para>A 2 GB file is 239 chunk requests, which a 5-an-hour request budget could never carry. What bounds the
 /// anonymous page instead is the session limits: one open upload per link and two per address.</para>
