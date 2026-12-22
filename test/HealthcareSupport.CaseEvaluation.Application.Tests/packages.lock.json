@@ -3779,8 +3779,8 @@
       },
       "YamlDotNet": {
         "type": "Transitive",
-        "resolved": "16.3.0",
-        "contentHash": "SgMOdxbz8X65z8hraIs6hOEdnkH6hESTAIUa7viEngHOYaH+6q5XJmwr1+yb9vJpNQ19hCQY69xbFsLtXpobQA=="
+        "resolved": "18.1.2",
+        "contentHash": "tICOyA2dfHxfaz1zYUQuos988sMUk/EMjmZ+BR97Y0I6vdjwSdAsIiZM5ev8abxYc+8Sbej1mYCYT2J3sjJ98w=="
       },
       "healthcaresupport.caseevaluation.application": {
         "type": "Project",
@@ -3862,7 +3862,8 @@
           "Volo.Abp.Caching.StackExchangeRedis": "[10.0.2, )",
           "Volo.Abp.DistributedLocking": "[10.0.2, )",
           "Volo.Abp.Studio.Client.AspNetCore": "[2.1.9, )",
-          "Volo.Saas.Host.Application.Contracts": "[10.0.2, )"
+          "Volo.Saas.Host.Application.Contracts": "[10.0.2, )",
+          "YamlDotNet": "[18.1.2, )"
         }
       },
       "healthcaresupport.caseevaluation.domain": {
@@ -4015,7 +4016,8 @@
           "Volo.Abp.DistributedLocking": "[10.0.2, )",
           "Volo.Abp.Identity.AspNetCore": "[10.0.2, )",
           "Volo.Abp.Studio.Client.AspNetCore": "[2.1.9, )",
-          "Volo.Abp.Swashbuckle": "[10.0.2, )"
+          "Volo.Abp.Swashbuckle": "[10.0.2, )",
+          "YamlDotNet": "[18.1.2, )"
         }
       },
       "healthcaresupport.caseevaluation.testbase": {
