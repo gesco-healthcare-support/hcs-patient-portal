@@ -24,6 +24,25 @@ public interface IUploadStagingStore
     Task<string> WriteAsync(Stream content, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Creates an EMPTY held file for a chunked upload and returns its id (release 2, large uploads). The
+    /// chunks are then written into it at their offsets with <see cref="WriteAtAsync"/>. It is a normal held
+    /// file from the start, so when the upload completes the same file goes to the virus-check queue with no copy.
+    /// </summary>
+    Task<string> CreateReservedAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Writes <paramref name="content"/> into the held file at byte <paramref name="offset"/>, through a small
+    /// copy buffer, never holding the content in memory, and returns the bytes written. Writing the same range
+    /// again overwrites the same bytes. If <paramref name="content"/> is longer than <paramref name="maxBytes"/>
+    /// it throws <see cref="UploadChunkTooLongException"/> after writing at most <paramref name="maxBytes"/>
+    /// bytes, never more.
+    /// </summary>
+    Task<long> WriteAtAsync(string stagedFileId, long offset, Stream content, long maxBytes, CancellationToken cancellationToken = default);
+
+    /// <summary>The length of a held file in bytes, or null when it is gone.</summary>
+    long? GetLength(string stagedFileId);
+
+    /// <summary>
     /// Opens a held file for reading, or returns null when it is gone. "Gone" is answered only when the
     /// store itself is readable; when it is not (folder missing or unreadable), this throws
     /// <see cref="UploadStagingUnavailableException"/>, because that is our problem, not a lost upload.

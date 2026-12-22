@@ -1,4 +1,5 @@
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -64,6 +65,86 @@ public class FileSystemUploadStagingStore : IUploadStagingStore, ISingletonDepen
             TryDelete(partial);
             throw;
         }
+    }
+
+    public async Task<string> CreateReservedAsync(CancellationToken cancellationToken = default)
+    {
+        Directory.CreateDirectory(_stagedRoot);
+        var id = Guid.NewGuid().ToString("N");
+        await using var created = new FileStream(
+            StagedPath(id), FileMode.CreateNew, FileAccess.Write, FileShare.ReadWrite, 1, FileOptions.Asynchronous);
+        return id;
+    }
+
+    public async Task<long> WriteAtAsync(
+        string stagedFileId, long offset, Stream content, long maxBytes, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        if (offset < 0 || maxBytes < 0)
+        {
+            throw new ArgumentOutOfRangeException(offset < 0 ? nameof(offset) : nameof(maxBytes));
+        }
+
+        var path = StagedPath(stagedFileId);
+        FileStream target;
+        try
+        {
+            target = new FileStream(path, FileMode.Open, FileAccess.Write, FileShare.ReadWrite, CopyBufferBytes, FileOptions.Asynchronous);
+        }
+        catch (FileNotFoundException ex)
+        {
+            EnsureStagedRootReadable();
+            throw new UploadStagingUnavailableException("The held file of an upload session is gone.", ex);
+        }
+
+        await using (target)
+        {
+            target.Seek(offset, SeekOrigin.Begin);
+            var buffer = ArrayPool<byte>.Shared.Rent(CopyBufferBytes);
+            try
+            {
+                long written = 0;
+                while (true)
+                {
+                    // Ask for one byte more than is left, so a body longer than allowed is noticed
+                    // without ever writing the extra byte.
+                    var room = (int)Math.Min(buffer.Length, maxBytes - written + 1);
+                    var read = await content.ReadAsync(buffer.AsMemory(0, room), cancellationToken);
+                    if (read == 0)
+                    {
+                        return written;
+                    }
+
+                    var allowed = (int)Math.Min(read, maxBytes - written);
+                    if (allowed > 0)
+                    {
+                        await target.WriteAsync(buffer.AsMemory(0, allowed), cancellationToken);
+                        written += allowed;
+                    }
+
+                    if (allowed < read)
+                    {
+                        throw new UploadChunkTooLongException(maxBytes);
+                    }
+                }
+            }
+            finally
+            {
+                ArrayPool<byte>.Shared.Return(buffer);
+            }
+        }
+    }
+
+    public long? GetLength(string stagedFileId)
+    {
+        var info = new FileInfo(StagedPath(stagedFileId));
+        if (info.Exists)
+        {
+            return info.Length;
+        }
+
+        EnsureStagedRootReadable();
+        return null;
     }
 
     public Stream? OpenRead(string stagedFileId)
