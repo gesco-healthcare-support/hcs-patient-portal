@@ -40,7 +40,7 @@ namespace HealthcareSupport.CaseEvaluation.AppointmentDocuments;
 
 [RemoteService(IsEnabled = false)]
 [Authorize]
-public class AppointmentDocumentsAppService : CaseEvaluationAppService, IAppointmentDocumentsAppService
+public partial class AppointmentDocumentsAppService : CaseEvaluationAppService, IAppointmentDocumentsAppService
 {
     /// <summary>
     /// BUG-025 (2026-05-21) -- per-document upload cap. The AppService check
@@ -337,17 +337,7 @@ public class AppointmentDocumentsAppService : CaseEvaluationAppService, IAppoint
         // the client flagged it OR the document was uploaded under the
         // "Panel Strike List" category -- so the label drives the flag on both the
         // booking form and the post-booking view-page upload.
-        var isStrikeListByLabel = false;
-        if (resolvedTypeId.HasValue)
-        {
-            var resolvedType = await _documentTypeRepository.FindAsync(resolvedTypeId.Value);
-            isStrikeListByLabel = resolvedType != null
-                && string.Equals(
-                    resolvedType.Name,
-                    AppointmentDocumentTypeConsts.PanelStrikeListName,
-                    StringComparison.OrdinalIgnoreCase);
-        }
-        entity.IsPanelStrikeList = isPanelStrikeList || isStrikeListByLabel;
+        entity.IsPanelStrikeList = isPanelStrikeList || await IsPanelStrikeListTypeAsync(resolvedTypeId);
 
         // 2026-12-17: the file is held and checked in the background, and only a clean file reaches
         // storage. The "document uploaded" notices and the Case Tracker re-push for a staff file are
@@ -603,6 +593,25 @@ public class AppointmentDocumentsAppService : CaseEvaluationAppService, IAppoint
             uploadedByUserId, isInternalUser ? DocumentStatus.Accepted : DocumentStatus.Uploaded,
             isReplacement: true);
         await _documentRepository.UpdateAsync(document);
+    }
+
+    /// <summary>
+    /// True when <paramref name="documentTypeId"/> is the "Panel Strike List" category: the label alone marks the
+    /// document, so the flag does not depend on the client sending it. Shared with the chunked upload.
+    /// </summary>
+    private async Task<bool> IsPanelStrikeListTypeAsync(Guid? documentTypeId)
+    {
+        if (!documentTypeId.HasValue)
+        {
+            return false;
+        }
+
+        var resolvedType = await _documentTypeRepository.FindAsync(documentTypeId.Value);
+        return resolvedType != null
+            && string.Equals(
+                resolvedType.Name,
+                AppointmentDocumentTypeConsts.PanelStrikeListName,
+                StringComparison.OrdinalIgnoreCase);
     }
 
     private async Task<IReadOnlyCollection<string>> ResolveCurrentUserRoleNamesAsync()
@@ -955,53 +964,10 @@ public class AppointmentDocumentsAppService : CaseEvaluationAppService, IAppoint
 
     /// <summary>
     /// 2026-12-18 -- the type check for every upload path. The rule (which extensions, which header,
-    /// which deeper check) is <see cref="UploadFileTypes"/>; this maps its verdict to the message the
-    /// uploader sees and returns the content type to STORE for the accepted file, so the browser's
-    /// own claim is never what lands on the row or reaches the Case Tracker.
+    /// which deeper check) is <see cref="UploadFileTypes"/>; <see cref="UploadFormatCheck"/> maps its verdict to
+    /// the message the uploader sees and returns the content type to STORE for the accepted file, so the
+    /// browser's own claim is never what lands on the row or reaches the Case Tracker.
     /// </summary>
-    private string EnsureValidFileFormat(Stream stream, string fileName)
-    {
-        var verdict = UploadFileTypes.Inspect(stream, fileName);
-        if (verdict.Outcome == UploadFileOutcome.Accepted)
-        {
-            return verdict.ContentType;
-        }
-
-        if (verdict.Outcome == UploadFileOutcome.Empty)
-        {
-            throw new UserFriendlyException(
-                "File is empty or corrupted.",
-                code: CaseEvaluationDomainErrorCodes.AppointmentDocumentFileEmpty);
-        }
-
-        throw new UserFriendlyException(
-            RefusalMessage(verdict),
-            code: CaseEvaluationDomainErrorCodes.AppointmentDocumentInvalidFileFormat);
-    }
-
-    private string RefusalMessage(UploadFileVerdict verdict)
-    {
-        const string prefix = "CaseEvaluation:AppointmentDocument.";
-        var office = verdict.Type?.OfficeLabel;
-        var isExcel = verdict.Extension == ".xlsx";
-        return verdict.Outcome switch
-        {
-            UploadFileOutcome.ZipNotAccepted => L[prefix + "ZipNotAccepted"],
-            UploadFileOutcome.XlsNotAccepted => L[prefix + "XlsNotAccepted"],
-            UploadFileOutcome.NoExtension => L[prefix + "NoExtension"],
-            UploadFileOutcome.MacroEnabled => L[prefix + (isExcel ? "MacroEnabledExcel" : "MacroEnabledWord")],
-            UploadFileOutcome.UnusualStructure => L[prefix + "UnusualStructure", office ?? string.Empty],
-            UploadFileOutcome.TooExpanded => L[prefix + "TooExpanded", office ?? string.Empty],
-            UploadFileOutcome.TextEncodingNotSupported => L[prefix + "TextEncodingNotSupported"],
-            UploadFileOutcome.NotReallyThatType => L[prefix + "NotReallyThatType", verdict.Type?.Label ?? string.Empty],
-            _ => L[prefix + "TypeNotAccepted", DisplayExtension(verdict.Extension)],
-        };
-    }
-
-    /// <summary>The user's own extension, shown back in a message: capped and stripped of control characters.</summary>
-    private static string DisplayExtension(string extension)
-    {
-        var cleaned = new string(extension.Where(c => !char.IsControl(c)).Take(12).ToArray());
-        return cleaned;
-    }
+    private string EnsureValidFileFormat(Stream stream, string fileName) =>
+        UploadFormatCheck.Ensure(L, UploadFileTypes.Inspect(stream, fileName));
 }

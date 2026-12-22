@@ -60,6 +60,15 @@ public static class OoxmlContainerValidator
     /// <summary>Ten times the 10 MB upload cap, so legitimate compressible documents pass.</summary>
     public const long MaxDeclaredBytes = 100L * 1024 * 1024;
 
+    /// <summary>
+    /// How many times its own length a package may declare itself to expand to, once the file is bigger than
+    /// <see cref="MaxDeclaredBytes"/> / this factor. A file of 10 MB or less keeps the flat
+    /// <see cref="MaxDeclaredBytes"/>; a 2 GB .docx (chunked upload) is judged against 10 times its own size,
+    /// so a large legitimate file is not refused for being large, while a small file still cannot claim an
+    /// unreasonable expansion.
+    /// </summary>
+    public const int ExpansionFactor = 10;
+
     /// <summary>The content-types part of a real package is a few KB; this is generous.</summary>
     public const int MaxContentTypesBytes = 256 * 1024;
 
@@ -96,6 +105,14 @@ public static class OoxmlContainerValidator
                 stream.Seek(0, SeekOrigin.Begin);
             }
 
+            // Before the archive object exists: ZipArchive reads the WHOLE central directory into memory when it is
+            // opened, so a 2 GB file listing millions of tiny entries would cost api memory. The directory's own
+            // summary (end record) says how many entries and how many bytes it has, and is read from the tail.
+            if (stream.CanSeek && DirectoryIsTooBig(stream))
+            {
+                return OoxmlContainerVerdict.TooManyEntries;
+            }
+
             using var archive = new ZipArchive(stream, ZipArchiveMode.Read, leaveOpen: true);
 
             if (archive.Entries.Count > MaxEntries)
@@ -103,7 +120,11 @@ public static class OoxmlContainerValidator
                 return OoxmlContainerVerdict.TooManyEntries;
             }
 
-            return InspectEntries(archive, kind);
+            // The ceiling follows the file, never below the flat limit: 10 MB or less is judged exactly as before.
+            var maxDeclared = stream.CanSeek
+                ? Math.Max(MaxDeclaredBytes, stream.Length * ExpansionFactor)
+                : MaxDeclaredBytes;
+            return InspectEntries(archive, kind, maxDeclared);
         }
         catch (InvalidDataException)
         {
@@ -119,11 +140,81 @@ public static class OoxmlContainerValidator
         }
     }
 
+    /// <summary>The central directory of a real Office package is a few KB; this is far beyond any.</summary>
+    public const int MaxDirectoryBytes = 4 * 1024 * 1024;
+
+    private const uint EndRecordSignature = 0x06054B50;
+    private const uint Zip64LocatorSignature = 0x07064B50;
+    private const uint Zip64EndRecordSignature = 0x06064B50;
+    private const int EndRecordLength = 22;
+    private const int MaxCommentBytes = ushort.MaxValue;
+
+    /// <summary>
+    /// Reads only the tail of the file (the end-of-central-directory record, and its Zip64 form when the plain one
+    /// says "see Zip64") and answers whether the directory claims more than <see cref="MaxEntries"/> entries or
+    /// more than <see cref="MaxDirectoryBytes"/> bytes. False when the end record cannot be found or read: the
+    /// archive open then fails as it always did and the file is judged not a zip. Reads a fixed few KB at most.
+    /// </summary>
+    private static bool DirectoryIsTooBig(Stream stream)
+    {
+        var length = stream.Length;
+        if (length < EndRecordLength)
+        {
+            return false;
+        }
+
+        var tailLength = (int)Math.Min(length, EndRecordLength + MaxCommentBytes);
+        var tail = new byte[tailLength];
+        stream.Seek(length - tailLength, SeekOrigin.Begin);
+        stream.ReadExactly(tail, 0, tailLength);
+
+        var at = -1;
+        for (var i = tailLength - EndRecordLength; i >= 0; i--)
+        {
+            if (System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(tail.AsSpan(i)) == EndRecordSignature)
+            {
+                at = i;
+                break;
+            }
+        }
+
+        if (at < 0)
+        {
+            return false;
+        }
+
+        long entries = System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(tail.AsSpan(at + 10));
+        long directoryBytes = System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(tail.AsSpan(at + 12));
+        var sayZip64 = entries == ushort.MaxValue || directoryBytes == uint.MaxValue;
+        if (sayZip64 && at >= 20
+            && System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(tail.AsSpan(at - 20)) == Zip64LocatorSignature)
+        {
+            var recordOffset = System.Buffers.Binary.BinaryPrimitives.ReadInt64LittleEndian(tail.AsSpan(at - 20 + 8));
+            if (recordOffset < 0 || recordOffset + 56 > length)
+            {
+                return true;
+            }
+
+            var record = new byte[56];
+            stream.Seek(recordOffset, SeekOrigin.Begin);
+            stream.ReadExactly(record, 0, record.Length);
+            if (System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(record) != Zip64EndRecordSignature)
+            {
+                return true;
+            }
+
+            entries = System.Buffers.Binary.BinaryPrimitives.ReadInt64LittleEndian(record.AsSpan(32));
+            directoryBytes = System.Buffers.Binary.BinaryPrimitives.ReadInt64LittleEndian(record.AsSpan(40));
+        }
+
+        return entries > MaxEntries || directoryBytes > MaxDirectoryBytes;
+    }
+
     /// <summary>
     /// The per-entry pass, split out of <see cref="Inspect"/> so neither method exceeds the
     /// project's cognitive-complexity ceiling. Returns on the first disqualifying entry.
     /// </summary>
-    private static OoxmlContainerVerdict InspectEntries(ZipArchive archive, OoxmlKind kind)
+    private static OoxmlContainerVerdict InspectEntries(ZipArchive archive, OoxmlKind kind, long maxDeclaredBytes)
     {
         long declaredTotal = 0;
         ZipArchiveEntry? contentTypes = null;
@@ -145,7 +236,7 @@ public static class OoxmlContainerValidator
             // entry.Length is the DECLARED uncompressed size from the central directory. Reading it
             // decompresses nothing.
             declaredTotal += entry.Length;
-            if (declaredTotal > MaxDeclaredBytes)
+            if (declaredTotal > maxDeclaredBytes)
             {
                 return OoxmlContainerVerdict.TooLarge;
             }

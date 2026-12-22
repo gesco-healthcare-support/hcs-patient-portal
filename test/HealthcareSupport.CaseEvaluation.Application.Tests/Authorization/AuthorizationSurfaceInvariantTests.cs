@@ -52,6 +52,20 @@ public sealed class AuthorizationSurfaceInvariantTests
         ["HealthcareSupport.CaseEvaluation.AppointmentDocuments.AppointmentDocumentsAppService.UploadByVerificationCodeAsync(Guid, Guid, String, String, Int64, Stream)"]
             = "upload-by-code; DocumentUploadGate validates code and appointment state",
 
+        // Chunked upload from the emailed link (release 2). The same authorization as the single-request
+        // upload-by-code above: the document's verification code, re-checked on EVERY call, plus appointment
+        // state. A session id alone is never enough: another document's code gets the refusal an unknown id gets.
+        ["HealthcareSupport.CaseEvaluation.AppointmentDocuments.AppointmentDocumentsAppService.CreateUploadSessionByVerificationCodeAsync(Guid, Guid, String, AppointmentDocumentUploadSessionCreateDto)"]
+            = "upload-by-code session; DocumentUploadGate validates code and appointment state; per-code and per-address session limits",
+        ["HealthcareSupport.CaseEvaluation.AppointmentDocuments.AppointmentDocumentsAppService.UploadChunkByVerificationCodeAsync(Guid, Guid, Guid, Int32, Stream, Nullable<Int64>)"]
+            = "upload-by-code chunk; the code and the session's owning document are re-checked on every call",
+        ["HealthcareSupport.CaseEvaluation.AppointmentDocuments.AppointmentDocumentsAppService.GetUploadSessionByVerificationCodeAsync(Guid, Guid, Guid)"]
+            = "upload-by-code status; the code and the session's owning document are re-checked",
+        ["HealthcareSupport.CaseEvaluation.AppointmentDocuments.AppointmentDocumentsAppService.CompleteUploadSessionByVerificationCodeAsync(Guid, Guid, Guid)"]
+            = "upload-by-code complete; the code, the session's owning document and the upload gate are re-checked",
+        ["HealthcareSupport.CaseEvaluation.AppointmentDocuments.AppointmentDocumentsAppService.AbortUploadSessionByVerificationCodeAsync(Guid, Guid, Guid)"]
+            = "upload-by-code abort; the code and the session's owning document are re-checked",
+
         // The one-time download link a browser follows with no credentials (PR-3). The ticket in the path
         // is a 60 second bearer token: 32 random bytes, single use, stamped with the office and document and
         // re-checked at redeem (user still active, document still cleared). It cannot be bound to a user,

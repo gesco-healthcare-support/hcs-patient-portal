@@ -69,6 +69,53 @@ public class DocumentScanQueue : DomainService
         var stagedFileId = await _stagingStore.WriteAsync(content);
         RemoveHeldFileIfRolledBack(stagedFileId);
 
+        return await RegisterAsync(
+            document, stagedFileId, targetBlobName, fileName, contentType, fileSize,
+            uploadedByUserId, statusWhenClean, isReplacement, replacedFileStatus);
+    }
+
+    /// <summary>
+    /// The same as <see cref="StageAsync"/> for a file that is ALREADY in the staging store: a chunked upload
+    /// writes its chunks straight into a held file, so at complete there is nothing to copy and nothing for
+    /// this to read (release 2, large uploads).
+    /// </summary>
+    /// <remarks>
+    /// Unlike <see cref="StageAsync"/> it does NOT remove the held file if the request's unit of work rolls
+    /// back: the upload session still owns the file and its row is still Open after the rollback, so the
+    /// uploader can ask to complete again. Removing the file would turn a transient failure into a lost upload.
+    /// </remarks>
+    public virtual async Task<AppointmentDocumentScan> StageHeldFileAsync(
+        AppointmentDocument document,
+        string stagedFileId,
+        string targetBlobName,
+        string fileName,
+        string? contentType,
+        long fileSize,
+        Guid? uploadedByUserId,
+        DocumentStatus statusWhenClean,
+        bool isReplacement)
+    {
+        var replacedFileStatus = isReplacement ? await ResolveReplacedFileStatusAsync(document) : null;
+
+        await SupersedeWaitingChecksAsync(document.Id);
+
+        return await RegisterAsync(
+            document, stagedFileId, targetBlobName, fileName, contentType, fileSize,
+            uploadedByUserId, statusWhenClean, isReplacement, replacedFileStatus);
+    }
+
+    private async Task<AppointmentDocumentScan> RegisterAsync(
+        AppointmentDocument document,
+        string stagedFileId,
+        string targetBlobName,
+        string fileName,
+        string? contentType,
+        long fileSize,
+        Guid? uploadedByUserId,
+        DocumentStatus statusWhenClean,
+        bool isReplacement,
+        DocumentStatus? replacedFileStatus)
+    {
         var scan = new AppointmentDocumentScan(
             GuidGenerator.Create(),
             document.TenantId,

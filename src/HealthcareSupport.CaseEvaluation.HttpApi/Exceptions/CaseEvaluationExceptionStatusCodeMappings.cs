@@ -199,6 +199,41 @@ public static class CaseEvaluationExceptionStatusCodeMappings
         options.Map(
             CaseEvaluationDomainErrorCodes.DocumentUploadLost,
             HttpStatusCode.Conflict);
+
+        MapLargeUploadCodes(options);
+    }
+
+    /// <summary>
+    /// 2026-12-21 (release 2, large uploads) -- the answers of the chunked upload. Without a mapping ABP answers a
+    /// BusinessException with 403, which the SPA reads as a permission failure and shows no message for.
+    /// <list type="bullet">
+    /// <item>400: the switch is off, a piece arrived wrong, pieces are missing, the size is wrong, or the upload is over.</item>
+    /// <item>404: no such upload for this caller.</item>
+    /// <item>409: a piece is still arriving, so complete must wait a moment.</item>
+    /// <item>413: the file is over the 2 GB ceiling.</item>
+    /// <item>429: back-pressure; the controller adds <c>Retry-After</c> and the SPA waits for a free slot.</item>
+    /// </list>
+    /// Called from <see cref="MapUploadScanCodes"/>, which the host already invokes, so the host module is untouched.
+    /// </summary>
+    public static void MapLargeUploadCodes(AbpExceptionHttpStatusCodeOptions options)
+    {
+        options.Map(CaseEvaluationDomainErrorCodes.UploadsLargeFilesNotEnabled, HttpStatusCode.BadRequest);
+        options.Map(CaseEvaluationDomainErrorCodes.UploadsFileTooLarge, HttpStatusCode.RequestEntityTooLarge);
+        options.Map(CaseEvaluationDomainErrorCodes.UploadsOfficeLimitExceeded, HttpStatusCode.BadRequest);
+        options.Map(CaseEvaluationDomainErrorCodes.UploadsMaxMegabytesInvalid, HttpStatusCode.BadRequest);
+        options.Map(CaseEvaluationDomainErrorCodes.UploadsSessionNotFound, HttpStatusCode.NotFound);
+        options.Map(CaseEvaluationDomainErrorCodes.UploadsSessionNotOpen, HttpStatusCode.BadRequest);
+        options.Map(CaseEvaluationDomainErrorCodes.UploadsChunkInvalid, HttpStatusCode.BadRequest);
+        options.Map(CaseEvaluationDomainErrorCodes.UploadsIncomplete, HttpStatusCode.BadRequest);
+        options.Map(CaseEvaluationDomainErrorCodes.UploadsSizeMismatch, HttpStatusCode.BadRequest);
+        options.Map(CaseEvaluationDomainErrorCodes.UploadsChunkStillArriving, HttpStatusCode.Conflict);
+
+        options.Map(CaseEvaluationDomainErrorCodes.UploadsTooManyOpenForUser, HttpStatusCode.TooManyRequests);
+        options.Map(CaseEvaluationDomainErrorCodes.UploadsTooManyOpenForOffice, HttpStatusCode.TooManyRequests);
+        options.Map(CaseEvaluationDomainErrorCodes.UploadsTooManyOpenForLink, HttpStatusCode.TooManyRequests);
+        options.Map(CaseEvaluationDomainErrorCodes.UploadsTooManyOpenForAddress, HttpStatusCode.TooManyRequests);
+        options.Map(CaseEvaluationDomainErrorCodes.UploadsStagingQuotaReached, HttpStatusCode.TooManyRequests);
+        options.Map(CaseEvaluationDomainErrorCodes.UploadsDiskSpaceLow, HttpStatusCode.TooManyRequests);
     }
 
     /// <summary>
