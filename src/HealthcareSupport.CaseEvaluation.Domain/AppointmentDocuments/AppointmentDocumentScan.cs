@@ -77,6 +77,13 @@ public class AppointmentDocumentScan : Entity<Guid>, IMultiTenant, IHasCreationT
 
     public virtual DateTime? LastAttemptAt { get; protected set; }
 
+    /// <summary>
+    /// Attempts in which clamd was reached but gave no verdict in time. Grows the next attempt's budget, and at
+    /// <see cref="DocumentScanConsts.MaxScanTimeouts"/> the file is quarantined as too complex to check. An attempt
+    /// that could not reach clamd at all is not counted.
+    /// </summary>
+    public virtual int ScanTimeouts { get; protected set; }
+
     public virtual DateTime? CompletedAt { get; protected set; }
 
     /// <summary>When the "still checking after an hour" technical alert went out, so it goes out once.</summary>
@@ -134,6 +141,13 @@ public class AppointmentDocumentScan : Entity<Guid>, IMultiTenant, IHasCreationT
     {
         Attempts++;
         LastAttemptAt = at;
+    }
+
+    /// <summary>Counts an attempt that ran out of time; true when the file has now used every attempt it gets.</summary>
+    public bool RecordScanTimeout()
+    {
+        ScanTimeouts++;
+        return ScanTimeouts >= DocumentScanConsts.MaxScanTimeouts;
     }
 
     public void MarkClean(DateTime at) => Finish(DocumentScanState.Clean, null, at);

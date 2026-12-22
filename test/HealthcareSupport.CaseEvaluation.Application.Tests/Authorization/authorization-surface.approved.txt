@@ -66,7 +66,13 @@ HealthcareSupport.CaseEvaluation.AppointmentDocumentTypes.AppointmentDocumentTyp
 HealthcareSupport.CaseEvaluation.AppointmentDocumentTypes.AppointmentDocumentTypesAppService.GetAsync(Guid) -> class=CaseEvaluation.AppointmentDocumentTypes method=-
 HealthcareSupport.CaseEvaluation.AppointmentDocumentTypes.AppointmentDocumentTypesAppService.GetListAsync(GetAppointmentDocumentTypesInput) -> class=CaseEvaluation.AppointmentDocumentTypes method=-
 HealthcareSupport.CaseEvaluation.AppointmentDocumentTypes.AppointmentDocumentTypesAppService.UpdateAsync(Guid, AppointmentDocumentTypeUpdateDto) -> class=CaseEvaluation.AppointmentDocumentTypes method=CaseEvaluation.AppointmentDocumentTypes.Edit
+HealthcareSupport.CaseEvaluation.AppointmentDocuments.AppointmentDocumentsAppService.AbortUploadSessionAsync(Guid, Guid) -> class=(authenticated) method=CaseEvaluation.AppointmentDocuments.Create
+HealthcareSupport.CaseEvaluation.AppointmentDocuments.AppointmentDocumentsAppService.AbortUploadSessionByVerificationCodeAsync(Guid, Guid, Guid) -> class=(authenticated) method=(anonymous)
 HealthcareSupport.CaseEvaluation.AppointmentDocuments.AppointmentDocumentsAppService.ApproveAsync(Guid) -> class=(authenticated) method=CaseEvaluation.AppointmentDocuments.Approve
+HealthcareSupport.CaseEvaluation.AppointmentDocuments.AppointmentDocumentsAppService.CompleteUploadSessionAsync(Guid, Guid) -> class=(authenticated) method=CaseEvaluation.AppointmentDocuments.Create
+HealthcareSupport.CaseEvaluation.AppointmentDocuments.AppointmentDocumentsAppService.CompleteUploadSessionByVerificationCodeAsync(Guid, Guid, Guid) -> class=(authenticated) method=(anonymous)
+HealthcareSupport.CaseEvaluation.AppointmentDocuments.AppointmentDocumentsAppService.CreateUploadSessionAsync(Guid, AppointmentDocumentUploadSessionCreateDto) -> class=(authenticated) method=CaseEvaluation.AppointmentDocuments.Create
+HealthcareSupport.CaseEvaluation.AppointmentDocuments.AppointmentDocumentsAppService.CreateUploadSessionByVerificationCodeAsync(Guid, Guid, String, AppointmentDocumentUploadSessionCreateDto) -> class=(authenticated) method=(anonymous)
 HealthcareSupport.CaseEvaluation.AppointmentDocuments.AppointmentDocumentsAppService.DeleteAsync(Guid) -> class=(authenticated) method=CaseEvaluation.AppointmentDocuments.Delete
 HealthcareSupport.CaseEvaluation.AppointmentDocuments.AppointmentDocumentsAppService.DownloadAsync(Guid) -> class=(authenticated) method=CaseEvaluation.AppointmentDocuments
 HealthcareSupport.CaseEvaluation.AppointmentDocuments.AppointmentDocumentsAppService.GetCombinedForAppointmentAsync(Guid) -> class=(authenticated) method=(authenticated)
@@ -74,11 +80,15 @@ HealthcareSupport.CaseEvaluation.AppointmentDocuments.AppointmentDocumentsAppSer
 HealthcareSupport.CaseEvaluation.AppointmentDocuments.AppointmentDocumentsAppService.GetDocumentTypeOptionsByAppointmentTypeAsync(Guid) -> class=(authenticated) method=CaseEvaluation.AppointmentDocuments
 HealthcareSupport.CaseEvaluation.AppointmentDocuments.AppointmentDocumentsAppService.GetListByAppointmentAsync(Guid) -> class=(authenticated) method=CaseEvaluation.AppointmentDocuments
 HealthcareSupport.CaseEvaluation.AppointmentDocuments.AppointmentDocumentsAppService.GetMissingRequiredDocumentsAsync(Guid) -> class=(authenticated) method=CaseEvaluation.AppointmentDocuments
+HealthcareSupport.CaseEvaluation.AppointmentDocuments.AppointmentDocumentsAppService.GetUploadSessionAsync(Guid, Guid) -> class=(authenticated) method=CaseEvaluation.AppointmentDocuments.Create
+HealthcareSupport.CaseEvaluation.AppointmentDocuments.AppointmentDocumentsAppService.GetUploadSessionByVerificationCodeAsync(Guid, Guid, Guid) -> class=(authenticated) method=(anonymous)
 HealthcareSupport.CaseEvaluation.AppointmentDocuments.AppointmentDocumentsAppService.IssueDownloadTicketAsync(Guid) -> class=(authenticated) method=CaseEvaluation.AppointmentDocuments
 HealthcareSupport.CaseEvaluation.AppointmentDocuments.AppointmentDocumentsAppService.RegeneratePacketAsync(Guid) -> class=(authenticated) method=CaseEvaluation.AppointmentPackets.Regenerate
 HealthcareSupport.CaseEvaluation.AppointmentDocuments.AppointmentDocumentsAppService.RejectAsync(Guid, RejectDocumentInput) -> class=(authenticated) method=CaseEvaluation.AppointmentDocuments.Approve
 HealthcareSupport.CaseEvaluation.AppointmentDocuments.AppointmentDocumentsAppService.ReplaceRejectedDocumentAsync(Guid, String, String, Int64, Stream) -> class=(authenticated) method=CaseEvaluation.AppointmentDocuments.Create
 HealthcareSupport.CaseEvaluation.AppointmentDocuments.AppointmentDocumentsAppService.UploadByVerificationCodeAsync(Guid, Guid, String, String, Int64, Stream) -> class=(authenticated) method=(anonymous)
+HealthcareSupport.CaseEvaluation.AppointmentDocuments.AppointmentDocumentsAppService.UploadChunkAsync(Guid, Guid, Int32, Stream, Nullable<Int64>) -> class=(authenticated) method=CaseEvaluation.AppointmentDocuments.Create
+HealthcareSupport.CaseEvaluation.AppointmentDocuments.AppointmentDocumentsAppService.UploadChunkByVerificationCodeAsync(Guid, Guid, Guid, Int32, Stream, Nullable<Int64>) -> class=(authenticated) method=(anonymous)
 HealthcareSupport.CaseEvaluation.AppointmentDocuments.AppointmentDocumentsAppService.UploadJointDeclarationAsync(Guid, String, String, String, Int64, Stream) -> class=(authenticated) method=CaseEvaluation.AppointmentDocuments.Create
 HealthcareSupport.CaseEvaluation.AppointmentDocuments.AppointmentDocumentsAppService.UploadPackageDocumentAsync(Guid, String, String, Int64, Stream) -> class=(authenticated) method=CaseEvaluation.AppointmentDocuments.Create
 HealthcareSupport.CaseEvaluation.AppointmentDocuments.AppointmentDocumentsAppService.UploadStreamAsync(Guid, String, String, String, Int64, Stream, Nullable<Guid>, String, Boolean) -> class=(authenticated) method=CaseEvaluation.AppointmentDocuments.Create
@@ -375,6 +385,8 @@ HealthcareSupport.CaseEvaluation.States.StatesAppService.GetListAsync(GetStatesI
 HealthcareSupport.CaseEvaluation.States.StatesAppService.UpdateAsync(Guid, StateUpdateDto) -> class=CaseEvaluation.States method=CaseEvaluation.States.Edit
 HealthcareSupport.CaseEvaluation.SystemParameters.SystemParametersAppService.GetAsync() -> class=CaseEvaluation.SystemParameters method=-
 HealthcareSupport.CaseEvaluation.SystemParameters.SystemParametersAppService.UpdateAsync(SystemParameterUpdateDto) -> class=CaseEvaluation.SystemParameters method=CaseEvaluation.SystemParameters.Edit
+HealthcareSupport.CaseEvaluation.Uploads.LargeUploadsSettingsAppService.GetAsync(Guid) -> class=(authenticated) method=CaseEvaluation.Uploads
+HealthcareSupport.CaseEvaluation.Uploads.LargeUploadsSettingsAppService.SetAsync(Guid, Boolean, Int32) -> class=(authenticated) method=CaseEvaluation.Uploads.ManageLargeFiles
 HealthcareSupport.CaseEvaluation.UserProfile.UserSignatureAppService.DeleteAsync() -> class=(authenticated) method=CaseEvaluation.UserSignatures.ManageOwn
 HealthcareSupport.CaseEvaluation.UserProfile.UserSignatureAppService.DownloadAsync() -> class=(authenticated) method=CaseEvaluation.UserSignatures.ManageOwn
 HealthcareSupport.CaseEvaluation.UserProfile.UserSignatureAppService.GetBytesByUserIdAsync(Guid) -> class=(authenticated) method=-

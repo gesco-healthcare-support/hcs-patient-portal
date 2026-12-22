@@ -58,6 +58,10 @@ public enum UploadFileOutcome
 /// </param>
 /// <param name="MinimumBytes">Fewer bytes than this is reported as an empty or corrupted file.</param>
 /// <param name="OfficeLabel">What the macro / structure messages call the file ("Word document").</param>
+/// <param name="DeepReadsOnlyTheHead">
+/// True when <paramref name="Deep"/> looks only at the first <see cref="UploadFileTypes.HeadBytes"/>, so it can run on the
+/// first chunk of a chunked upload. The Office and compound-file checks read the whole container and cannot.
+/// </param>
 public sealed record UploadFileType(
     string Label,
     string[] Extensions,
@@ -65,7 +69,8 @@ public sealed record UploadFileType(
     Func<byte[], int, bool> Header,
     Func<Stream, byte[], int, UploadFileOutcome>? Deep = null,
     int MinimumBytes = 4,
-    string? OfficeLabel = null);
+    string? OfficeLabel = null,
+    bool DeepReadsOnlyTheHead = false);
 
 /// <summary>The verdict, with what the caller needs to build a message or store the file.</summary>
 public sealed record UploadFileVerdict(UploadFileOutcome Outcome, string Extension, UploadFileType? Type)
@@ -133,7 +138,7 @@ public static class UploadFileTypes
             (stream, _, _) => CompoundFileDirectory.ContainsStream(stream, "WordDocument")
                 ? UploadFileOutcome.Accepted
                 : UploadFileOutcome.NotReallyThatType),
-        new("text", new[] { ".txt" }, "text/plain", IsAnyHeader, TextDeepCheck, MinimumBytes: 1),
+        new("text", new[] { ".txt" }, "text/plain", IsAnyHeader, TextDeepCheck, MinimumBytes: 1, DeepReadsOnlyTheHead: true),
     };
 
     /// <summary>Every accepted extension, lower-case with the dot, for tests and for mirroring in the SPA.</summary>
@@ -155,7 +160,32 @@ public static class UploadFileTypes
     /// Decides whether <paramref name="stream"/> is acceptable under the name
     /// <paramref name="fileName"/>. Leaves the stream rewound to the start.
     /// </summary>
-    public static UploadFileVerdict Inspect(Stream stream, string? fileName)
+    public static UploadFileVerdict Inspect(Stream stream, string? fileName) =>
+        InspectCore(stream, fileName, headOnly: false);
+
+    /// <summary>
+    /// The extension check alone: is the name's extension on the list? Used when a chunked upload is opened,
+    /// before any byte has arrived. Never <see cref="UploadFileOutcome.Accepted"/> for a name that is refused;
+    /// an accepted name says only that the extension is on the list.
+    /// </summary>
+    public static UploadFileVerdict InspectName(string? fileName)
+    {
+        var extension = ExtensionOf(fileName);
+        var type = Rows.FirstOrDefault(r => r.Extensions.Contains(extension));
+        return type == null
+            ? new UploadFileVerdict(RefusalForExtension(extension), extension, null)
+            : new UploadFileVerdict(UploadFileOutcome.Accepted, extension, type);
+    }
+
+    /// <summary>
+    /// The check the FIRST chunk of a chunked upload gets: the extension, and the header (plus, for plain
+    /// text, the content check, which reads only the head). The checks that need the whole file (Office
+    /// containers, legacy Word) run at complete. Leaves the stream rewound to the start.
+    /// </summary>
+    public static UploadFileVerdict InspectHead(Stream stream, string? fileName) =>
+        InspectCore(stream, fileName, headOnly: true);
+
+    private static UploadFileVerdict InspectCore(Stream stream, string? fileName, bool headOnly)
     {
         var extension = ExtensionOf(fileName);
         var type = Rows.FirstOrDefault(r => r.Extensions.Contains(extension));
@@ -179,7 +209,7 @@ public static class UploadFileTypes
         {
             stream.Seek(0, SeekOrigin.Begin);
             read = ReadUpTo(stream, buffer);
-            return new UploadFileVerdict(Judge(stream, type, buffer, read), extension, type);
+            return new UploadFileVerdict(Judge(stream, type, buffer, read, headOnly), extension, type);
         }
         finally
         {
@@ -187,7 +217,7 @@ public static class UploadFileTypes
         }
     }
 
-    private static UploadFileOutcome Judge(Stream stream, UploadFileType type, byte[] buffer, int read)
+    private static UploadFileOutcome Judge(Stream stream, UploadFileType type, byte[] buffer, int read, bool headOnly)
     {
         if (read < type.MinimumBytes)
         {
@@ -199,7 +229,12 @@ public static class UploadFileTypes
             return UploadFileOutcome.NotReallyThatType;
         }
 
-        return type.Deep == null ? UploadFileOutcome.Accepted : type.Deep(stream, buffer, read);
+        if (type.Deep == null || (headOnly && !type.DeepReadsOnlyTheHead))
+        {
+            return UploadFileOutcome.Accepted;
+        }
+
+        return type.Deep(stream, buffer, read);
     }
 
     private static UploadFileOutcome RefusalForExtension(string extension) => extension switch

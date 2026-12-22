@@ -1,0 +1,257 @@
+using System;
+using System.Linq;
+using Shouldly;
+using Xunit;
+
+namespace HealthcareSupport.CaseEvaluation.AppointmentDocuments;
+
+/// <summary>The chunk arithmetic, the per-office size setting and the session entity (release 2, large uploads).</summary>
+public class UploadSessionTests
+{
+    private static readonly DateTime T0 = new(2026, 12, 21, 10, 0, 0, DateTimeKind.Utc);
+
+    private static AppointmentDocumentUploadSession NewSession(long size = 20L * 1024 * 1024) =>
+        new(Guid.NewGuid(), null, Guid.NewGuid(), Guid.NewGuid(), false, null, null, "TEST-file.pdf", ".pdf", size,
+            "TEST-doc", null, null, false, Guid.NewGuid().ToString("N"), T0);
+
+    [Fact]
+    public void The_ceiling_is_two_billion_bytes_in_239_chunks_and_the_bitmap_fits_30_bytes()
+    {
+        UploadSessionConsts.CeilingBytes.ShouldBe(2_000_000_000L);
+        UploadSessionConsts.ChunkSizeBytes.ShouldBe(8 * 1024 * 1024);
+        UploadSessionConsts.MaxChunks.ShouldBe(239);
+        UploadSessionConsts.ReceivedMapMaxBytes.ShouldBe(30);
+        UploadSessionConsts.TotalChunks(UploadSessionConsts.CeilingBytes).ShouldBe(UploadSessionConsts.MaxChunks);
+    }
+
+    [Theory]
+    [InlineData(1L, 1, 1L)]
+    [InlineData(8388608L, 1, 8388608L)]
+    [InlineData(8388609L, 2, 1L)]
+    [InlineData(20971520L, 3, 4194304L)]
+    public void The_last_chunk_is_the_remainder_and_every_other_is_full(long size, int total, long lastLength)
+    {
+        UploadSessionConsts.TotalChunks(size).ShouldBe(total);
+        UploadSessionConsts.ExpectedChunkLength(size, total - 1).ShouldBe(lastLength);
+        for (var i = 0; i < total - 1; i++)
+        {
+            UploadSessionConsts.ExpectedChunkLength(size, i).ShouldBe(UploadSessionConsts.ChunkSizeBytes);
+        }
+
+        UploadSessionConsts.ExpectedChunkLength(size, total).ShouldBe(0, "no chunk past the end");
+        UploadSessionConsts.ExpectedChunkLength(size, -1).ShouldBe(0);
+    }
+
+    [Theory]
+    [InlineData(null, 2048)]
+    [InlineData("", 2048)]
+    [InlineData("2048", 2048)]
+    [InlineData("250", 250)]
+    [InlineData("11", 11)]
+    [InlineData("10", 2048)]
+    [InlineData("2049", 2048)]
+    [InlineData("-5", 2048)]
+    [InlineData("250.5", 2048)]
+    [InlineData("TEST-garbage", 2048)]
+    [InlineData("99999999999999", 2048)]
+    public void A_stored_size_that_is_missing_garbage_or_out_of_range_reads_as_2048(string? raw, int expectedMegabytes)
+    {
+        UploadSessionConsts.ParseOfficeMegabytes(raw).ShouldBe(expectedMegabytes);
+    }
+
+    [Fact]
+    public void The_effective_ceiling_is_the_setting_in_megabytes_and_never_above_the_code_constant()
+    {
+        UploadSessionConsts.EffectiveCeilingBytes("250").ShouldBe(250L * 1024 * 1024);
+        UploadSessionConsts.EffectiveCeilingBytes("2048").ShouldBe(UploadSessionConsts.CeilingBytes, "2048 MiB is above 2e9, so the constant wins");
+        UploadSessionConsts.EffectiveCeilingBytes(null).ShouldBe(UploadSessionConsts.CeilingBytes);
+        UploadSessionConsts.EffectiveCeilingBytes("garbage").ShouldBe(UploadSessionConsts.CeilingBytes);
+    }
+
+    [Fact]
+    public void Only_the_six_wait_codes_are_back_pressure()
+    {
+        UploadSessionConsts.IsBackPressureCode(CaseEvaluationDomainErrorCodes.UploadsStagingQuotaReached).ShouldBeTrue();
+        UploadSessionConsts.IsBackPressureCode(CaseEvaluationDomainErrorCodes.UploadsDiskSpaceLow).ShouldBeTrue();
+        UploadSessionConsts.IsBackPressureCode(CaseEvaluationDomainErrorCodes.UploadsLargeFilesNotEnabled).ShouldBeFalse();
+        UploadSessionConsts.IsBackPressureCode(CaseEvaluationDomainErrorCodes.UploadsChunkInvalid).ShouldBeFalse();
+        UploadSessionConsts.IsBackPressureCode(null).ShouldBeFalse();
+    }
+
+    [Fact]
+    public void A_new_session_has_no_chunks_and_every_chunk_is_missing()
+    {
+        var session = NewSession();
+
+        session.TotalChunks.ShouldBe(3);
+        session.ReceivedChunks().ShouldBeEmpty();
+        session.MissingChunks().ShouldBe(new[] { 0, 1, 2 });
+        session.IsComplete.ShouldBeFalse();
+        session.Status.ShouldBe(UploadSessionStatus.Open);
+    }
+
+    [Fact]
+    public void Chunks_are_recorded_in_any_order_and_a_repeat_changes_nothing()
+    {
+        var session = NewSession();
+
+        session.MarkChunkReceived(2, T0.AddMinutes(1));
+        session.MarkChunkReceived(0, T0.AddMinutes(2));
+        session.MarkChunkReceived(0, T0.AddMinutes(3));
+
+        session.ReceivedChunks().ShouldBe(new[] { 0, 2 });
+        session.MissingChunks().ShouldBe(new[] { 1 });
+        session.ReceivedCount.ShouldBe(2);
+        session.LastActivityAt.ShouldBe(T0.AddMinutes(3));
+
+        session.MarkChunkReceived(1, T0.AddMinutes(4));
+        session.IsComplete.ShouldBeTrue();
+    }
+
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(3)]
+    public void A_chunk_outside_the_file_is_refused(int index)
+    {
+        Should.Throw<ArgumentOutOfRangeException>(() => NewSession().MarkChunkReceived(index, T0));
+    }
+
+    [Fact]
+    public void A_biggest_file_session_keeps_every_chunk_distinct_in_its_30_byte_map()
+    {
+        var session = NewSession(UploadSessionConsts.CeilingBytes);
+        for (var i = 0; i < session.TotalChunks; i += 2)
+        {
+            session.MarkChunkReceived(i, T0);
+        }
+
+        session.ReceivedChunkMap.Length.ShouldBe(30);
+        session.ReceivedChunks().ShouldBe(Enumerable.Range(0, 239).Where(i => i % 2 == 0));
+    }
+
+    [Fact]
+    public void Idle_for_exactly_48_hours_is_expired_and_one_minute_less_is_not()
+    {
+        var session = NewSession();
+
+        session.IsPastItsTime(T0 + UploadSessionConsts.IdleExpiry - TimeSpan.FromMinutes(1)).ShouldBeFalse();
+        session.IsPastItsTime(T0 + UploadSessionConsts.IdleExpiry).ShouldBeTrue();
+    }
+
+    [Fact]
+    public void Activity_keeps_a_session_alive_but_never_past_seven_days()
+    {
+        var session = NewSession();
+        var busy = T0.AddHours(40);
+        session.MarkChunkReceived(0, busy);
+        session.IsPastItsTime(busy.AddHours(40)).ShouldBeFalse("40 hours after the last chunk is inside the 48-hour idle limit");
+
+        var lateChunk = T0 + UploadSessionConsts.AbsoluteLife - TimeSpan.FromHours(1);
+        session.MarkChunkReceived(1, lateChunk);
+        session.IsPastItsTime(T0 + UploadSessionConsts.AbsoluteLife - TimeSpan.FromMinutes(1)).ShouldBeFalse();
+        session.IsPastItsTime(T0 + UploadSessionConsts.AbsoluteLife).ShouldBeTrue("however active, 7 days is the end");
+    }
+
+    [Fact]
+    public void A_session_finishes_once_and_a_completed_one_remembers_its_document()
+    {
+        var session = NewSession();
+        var documentId = Guid.NewGuid();
+
+        session.MarkCompleted(T0, documentId);
+
+        session.Status.ShouldBe(UploadSessionStatus.Completed);
+        session.CompletedDocumentId.ShouldBe(documentId);
+        Should.Throw<InvalidOperationException>(() => session.MarkAborted(T0));
+        Should.Throw<InvalidOperationException>(() => session.MarkExpired(T0));
+    }
+
+    [Fact]
+    public void A_session_cannot_declare_nothing_or_more_than_the_ceiling()
+    {
+        Should.Throw<ArgumentOutOfRangeException>(() => NewSession(0));
+        Should.Throw<ArgumentOutOfRangeException>(() => NewSession(UploadSessionConsts.CeilingBytes + 1));
+    }
+}
+
+public class UploadSessionActivityGateTests
+{
+    private static readonly DateTime T0 = new(2026, 12, 21, 10, 0, 0, DateTimeKind.Utc);
+
+    [Fact]
+    public void Complete_waits_while_a_chunk_is_being_written_and_goes_ahead_once_it_is_done()
+    {
+        var gate = new UploadSessionActivityGate();
+        var id = Guid.NewGuid();
+
+        gate.TryBeginChunk(id, T0).ShouldBeTrue();
+        gate.TryBeginComplete(id, T0).ShouldBeFalse();
+        gate.EndChunk(id);
+
+        gate.TryBeginComplete(id, T0).ShouldBeTrue();
+    }
+
+    [Fact]
+    public void No_chunk_is_accepted_once_complete_has_begun_and_one_complete_at_a_time()
+    {
+        var gate = new UploadSessionActivityGate();
+        var id = Guid.NewGuid();
+
+        gate.TryBeginComplete(id, T0).ShouldBeTrue();
+        gate.TryBeginChunk(id, T0).ShouldBeFalse();
+        gate.TryBeginComplete(id, T0).ShouldBeFalse("a second complete is refused while the first is under way");
+    }
+
+    [Fact]
+    public void A_complete_that_did_not_go_through_releases_the_session()
+    {
+        var gate = new UploadSessionActivityGate();
+        var id = Guid.NewGuid();
+        gate.TryBeginComplete(id, T0).ShouldBeTrue();
+
+        gate.AbandonComplete(id);
+
+        gate.TryBeginChunk(id, T0).ShouldBeTrue();
+        gate.EndChunk(id);
+        gate.TryBeginComplete(id, T0).ShouldBeTrue();
+    }
+
+    [Fact]
+    public void Two_chunks_in_flight_both_have_to_finish_before_complete()
+    {
+        var gate = new UploadSessionActivityGate();
+        var id = Guid.NewGuid();
+        gate.TryBeginChunk(id, T0).ShouldBeTrue();
+        gate.TryBeginChunk(id, T0).ShouldBeTrue();
+
+        gate.EndChunk(id);
+        gate.TryBeginComplete(id, T0).ShouldBeFalse();
+        gate.EndChunk(id);
+        gate.TryBeginComplete(id, T0).ShouldBeTrue();
+    }
+
+    [Fact]
+    public void A_seal_is_forgotten_after_an_hour_so_the_gate_never_grows_without_end()
+    {
+        var gate = new UploadSessionActivityGate();
+        var id = Guid.NewGuid();
+        gate.TryBeginComplete(id, T0).ShouldBeTrue();
+
+        gate.TryBeginChunk(id, T0.AddMinutes(59)).ShouldBeFalse();
+        gate.TryBeginChunk(id, T0.AddMinutes(61)).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async System.Threading.Tasks.Task The_bitmap_lock_lets_one_holder_in_at_a_time()
+    {
+        var gate = new UploadSessionActivityGate();
+        var id = Guid.NewGuid();
+
+        var first = await gate.LockBitmapAsync(id);
+        var second = gate.LockBitmapAsync(id);
+        second.IsCompleted.ShouldBeFalse();
+
+        first.Dispose();
+        (await second).Dispose();
+    }
+}

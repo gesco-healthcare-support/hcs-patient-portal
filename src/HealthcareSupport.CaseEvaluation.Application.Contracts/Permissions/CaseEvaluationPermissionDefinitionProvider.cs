@@ -309,6 +309,17 @@ public class CaseEvaluationPermissionDefinitionProvider : PermissionDefinitionPr
             L("Permission:CaseTrackerIntegration.ManageConnection"),
             MultiTenancySides.Host);
 
+        // 2026-12-21 -- large file uploads: seeing the per-office switch (Default) and turning it on or
+        // off (ManageLargeFiles). HOST side; a child without a side defaults to Both, so it is stated.
+        var uploadsPermission = administration.AddPermission(
+            CaseEvaluationPermissions.Uploads.Default,
+            L("Permission:Uploads"),
+            MultiTenancySides.Host);
+        uploadsPermission.AddChild(
+            CaseEvaluationPermissions.Uploads.ManageLargeFiles,
+            L("Permission:Uploads.ManageLargeFiles"),
+            MultiTenancySides.Host);
+
         // 2026-09-28 -- the technical consoles (job dashboard, health UI). HOST side: they show and
         // manage state for every office.
         administration.AddPermission(

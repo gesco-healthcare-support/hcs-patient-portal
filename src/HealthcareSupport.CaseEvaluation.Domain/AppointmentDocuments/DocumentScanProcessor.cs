@@ -112,7 +112,7 @@ public class DocumentScanProcessor : DomainService
             return start.Outcome.Value;
         }
 
-        var verdict = await ScanAndStoreAsync(start.StagedFileId!, start.TargetBlobName!, start.FileSize);
+        var verdict = await ScanAndStoreAsync(start.StagedFileId!, start.TargetBlobName!, start.FileSize, start.PriorTimeouts);
 
         using var uow = _unitOfWorkManager.Begin(requiresNew: true, isTransactional: true);
         var scan = await _scanRepository.GetAsync(scanId);
@@ -120,7 +120,11 @@ public class DocumentScanProcessor : DomainService
         if (!scan.IsFinished)
         {
             var document = await _documentRepository.FindAsync(scan.AppointmentDocumentId);
-            if (verdict.Unavailable)
+            if (verdict.TimedOut)
+            {
+                outcome = await RecordTimeoutAsync(scan, document);
+            }
+            else if (verdict.Unavailable)
             {
                 outcome = DocumentScanOutcome.ScannerUnavailable;
             }
@@ -151,14 +155,14 @@ public class DocumentScanProcessor : DomainService
     }
 
     /// <summary>Records the attempt in its own short unit of work; returns an outcome when there is nothing to scan.</summary>
-    private async Task<(DocumentScanOutcome? Outcome, string? StagedFileId, string? TargetBlobName, long FileSize)> StartAttemptAsync(Guid scanId)
+    private async Task<(DocumentScanOutcome? Outcome, string? StagedFileId, string? TargetBlobName, long FileSize, int PriorTimeouts)> StartAttemptAsync(Guid scanId)
     {
         using var uow = _unitOfWorkManager.Begin(requiresNew: true, isTransactional: true);
         var scan = await _scanRepository.FindAsync(scanId);
         if (scan == null || scan.IsFinished)
         {
             await uow.CompleteAsync();
-            return (DocumentScanOutcome.AlreadyFinished, null, null, 0);
+            return (DocumentScanOutcome.AlreadyFinished, null, null, 0, 0);
         }
 
         var document = await _documentRepository.FindAsync(scan.AppointmentDocumentId);
@@ -166,20 +170,20 @@ public class DocumentScanProcessor : DomainService
         {
             var gone = await FinishDocumentGoneAsync(scan);
             await uow.CompleteAsync();
-            return (gone, null, null, 0);
+            return (gone, null, null, 0, 0);
         }
 
         scan.RecordAttempt(_clock.Now);
         await _scanRepository.UpdateAsync(scan);
         await uow.CompleteAsync();
-        return (null, scan.StagedFileId, scan.TargetBlobName, scan.FileSize);
+        return (null, scan.StagedFileId, scan.TargetBlobName, scan.FileSize, scan.ScanTimeouts);
     }
 
     /// <summary>
     /// Scans the held file and, when clean, stores it. No database work here. The stored copy is
     /// written under the check's own key, so a rerun after a crash overwrites the same bytes.
     /// </summary>
-    private async Task<ScanVerdict> ScanAndStoreAsync(string stagedFileId, string targetBlobName, long fileSize)
+    private async Task<ScanVerdict> ScanAndStoreAsync(string stagedFileId, string targetBlobName, long fileSize, int priorTimeouts)
     {
         Stream? held;
         try
@@ -204,7 +208,13 @@ public class DocumentScanProcessor : DomainService
             UploadScanResult result;
             try
             {
-                result = await _scanner.ScanAsync(held, DocumentScanConsts.ScanTimeoutFor(fileSize));
+                result = await _scanner.ScanAsync(held, DocumentScanConsts.ScanTimeoutFor(fileSize, priorTimeouts));
+            }
+            catch (UploadScanTimedOutException ex)
+            {
+                // clamd took the file but ran out of time: counted against the file (see RecordTimeoutAsync).
+                Logger.LogWarning(ex, "DocumentScanProcessor: the scan ran out of time; the check is retried with a longer budget.");
+                return new ScanVerdict(TimedOut: true);
             }
             catch (UploadScanUnavailableException ex)
             {
@@ -221,6 +231,28 @@ public class DocumentScanProcessor : DomainService
             await _blobContainer.SaveAsync(targetBlobName, new PreScannedStream(held), overrideExisting: true);
             return new ScanVerdict();
         }
+    }
+
+    /// <summary>
+    /// A scan that clamd took but did not finish in time. The check stays queued with a longer budget next time;
+    /// after <see cref="DocumentScanConsts.MaxScanTimeouts"/> of them the file is quarantined as too complex to check,
+    /// with the usual problem notice, rather than tried for ever.
+    /// </summary>
+    private async Task<DocumentScanOutcome> RecordTimeoutAsync(AppointmentDocumentScan scan, AppointmentDocument? document)
+    {
+        var usedEveryAttempt = scan.RecordScanTimeout();
+        await _scanRepository.UpdateAsync(scan);
+        if (!usedEveryAttempt)
+        {
+            return DocumentScanOutcome.ScanTimedOut;
+        }
+
+        if (document == null)
+        {
+            return await FinishDocumentGoneAsync(scan);
+        }
+
+        return await FinishBlockedAsync(scan, document, DocumentScanConsts.ScanTimeLimitSignature);
     }
 
     private async Task<DocumentScanOutcome> FinishDocumentGoneAsync(AppointmentDocumentScan scan)
@@ -425,8 +457,11 @@ public enum DocumentScanOutcome
     AlreadyFinished = 8,
     DocumentGone = 9,
     StagingUnavailable = 10,
+
+    /// <summary>clamd took the file but gave no verdict in time; the check stays queued with a longer budget.</summary>
+    ScanTimedOut = 11,
 }
 
 /// <summary>What the scan step found: lost, scanner or staging unavailable, a signature, or (none of those) clean and stored.</summary>
 internal readonly record struct ScanVerdict(
-    bool Lost = false, bool Unavailable = false, string? Signature = null, bool StagingUnavailable = false);
+    bool Lost = false, bool Unavailable = false, string? Signature = null, bool StagingUnavailable = false, bool TimedOut = false);

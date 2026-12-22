@@ -64,6 +64,7 @@ public class CaseEvaluationDbContext : CaseEvaluationDbContextBase<CaseEvaluatio
     public DbSet<HealthcareSupport.CaseEvaluation.AppointmentDocuments.AppointmentDocument> AppointmentDocuments { get; set; } = null!;
     public DbSet<HealthcareSupport.CaseEvaluation.AppointmentDocuments.AppointmentDocumentVersion> AppointmentDocumentVersions { get; set; } = null!;
     public DbSet<HealthcareSupport.CaseEvaluation.AppointmentDocuments.AppointmentDocumentScan> AppointmentDocumentScans { get; set; } = null!;
+    public DbSet<HealthcareSupport.CaseEvaluation.AppointmentDocuments.AppointmentDocumentUploadSession> AppointmentDocumentUploadSessions { get; set; } = null!;
     public DbSet<HealthcareSupport.CaseEvaluation.AppointmentDocuments.AppointmentPacketVersion> AppointmentPacketVersions { get; set; } = null!;
     public DbSet<HealthcareSupport.CaseEvaluation.EmailStops.AppointmentEmailStop> AppointmentEmailStops { get; set; } = null!;
     // 2026-11-05: the host-level "stop emails for all cases" list (host DB only).

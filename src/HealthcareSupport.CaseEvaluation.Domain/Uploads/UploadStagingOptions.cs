@@ -18,4 +18,17 @@ public class UploadStagingOptions
     public const string RootPathKey = SectionName + ":RootPath";
 
     public string RootPath { get; set; } = Path.Combine(Path.GetTempPath(), "caseeval-upload-staging");
+
+    /// <summary>
+    /// The most the open chunked uploads may add up to, counting each at its DECLARED size (a reservation, so many
+    /// slow uploads cannot together overfill the disk), summed over every office. Configure with
+    /// <c>UploadStaging__StagedQuotaBytes</c>. A new upload session over it is answered 429.
+    /// </summary>
+    public long StagedQuotaBytes { get; set; } = HealthcareSupport.CaseEvaluation.AppointmentDocuments.UploadSessionConsts.DefaultStagedQuotaBytes;
+
+    /// <summary>
+    /// A new chunked upload is refused (429) while less than this share of the staging drive is free.
+    /// Configure with <c>UploadStaging__MinFreeSpacePercent</c>.
+    /// </summary>
+    public int MinFreeSpacePercent { get; set; } = HealthcareSupport.CaseEvaluation.AppointmentDocuments.UploadSessionConsts.DefaultMinFreeSpacePercent;
 }
