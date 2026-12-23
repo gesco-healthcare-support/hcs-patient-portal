@@ -112,7 +112,7 @@ public class DocumentScanProcessor : DomainService
             return start.Outcome.Value;
         }
 
-        var verdict = await ScanAndStoreAsync(start.StagedFileId!, start.TargetBlobName!, start.FileSize, start.PriorTimeouts);
+        var verdict = await ScanAndStoreAsync(scanId, start.StagedFileId!, start.TargetBlobName!, start.FileSize, start.PriorTimeouts);
 
         using var uow = _unitOfWorkManager.Begin(requiresNew: true, isTransactional: true);
         var scan = await _scanRepository.GetAsync(scanId);
@@ -146,7 +146,7 @@ public class DocumentScanProcessor : DomainService
             }
             else
             {
-                outcome = await FinishCleanAsync(scan, document);
+                outcome = await FinishCleanAsync(scan, document, verdict.ContentSha256);
             }
         }
 
@@ -183,7 +183,13 @@ public class DocumentScanProcessor : DomainService
     /// Scans the held file and, when clean, stores it. No database work here. The stored copy is
     /// written under the check's own key, so a rerun after a crash overwrites the same bytes.
     /// </summary>
-    private async Task<ScanVerdict> ScanAndStoreAsync(string stagedFileId, string targetBlobName, long fileSize, int priorTimeouts)
+    /// <remarks>
+    /// The SHA-256 of the stored bytes is taken in the same pass: a <see cref="HashingReadStream"/> sits
+    /// between the held file and <see cref="PreScannedStream"/>, so the hash is of exactly what the storage
+    /// client read. If that pass was not one clean read of the whole file, no hash is recorded (null, with a
+    /// warning) rather than a wrong one.
+    /// </remarks>
+    private async Task<ScanVerdict> ScanAndStoreAsync(Guid scanId, string stagedFileId, string targetBlobName, long fileSize, int priorTimeouts)
     {
         Stream? held;
         try
@@ -228,8 +234,17 @@ public class DocumentScanProcessor : DomainService
             }
 
             held.Position = 0;
-            await _blobContainer.SaveAsync(targetBlobName, new PreScannedStream(held), overrideExisting: true);
-            return new ScanVerdict();
+            var hashing = new HashingReadStream(held);
+            await _blobContainer.SaveAsync(targetBlobName, new PreScannedStream(hashing), overrideExisting: true);
+            var contentSha256 = hashing.TryGetHash(fileSize);
+            if (contentSha256 == null)
+            {
+                Logger.LogWarning(
+                    "DocumentScanProcessor: no content hash recorded for scan {ScanId}; the storage read was not one sequential pass over the {FileSize} expected bytes ({BytesHashed} hashed).",
+                    scanId, fileSize, hashing.BytesHashed);
+            }
+
+            return new ScanVerdict(ContentSha256: contentSha256);
         }
     }
 
@@ -278,7 +293,7 @@ public class DocumentScanProcessor : DomainService
         return null;
     }
 
-    private async Task<DocumentScanOutcome> FinishCleanAsync(AppointmentDocumentScan scan, AppointmentDocument document)
+    private async Task<DocumentScanOutcome> FinishCleanAsync(AppointmentDocumentScan scan, AppointmentDocument document, string? contentSha256)
     {
         if (scan.IsReplacement)
         {
@@ -300,6 +315,10 @@ public class DocumentScanProcessor : DomainService
             document.RejectionReason = null;
             document.RejectedByUserId = null;
         }
+
+        // Always set here, AFTER RecordReplacedFileAsync above has copied the replaced file's hash onto its version
+        // row: the document now describes the new file, whose hash is null when the scan pass could not vouch for it.
+        document.ContentSha256 = contentSha256;
 
         document.Status = scan.StatusWhenClean;
         if (scan.StatusWhenClean == DocumentStatus.Accepted)
@@ -462,6 +481,7 @@ public enum DocumentScanOutcome
     ScanTimedOut = 11,
 }
 
-/// <summary>What the scan step found: lost, scanner or staging unavailable, a signature, or (none of those) clean and stored.</summary>
+/// <summary>What the scan step found: lost, scanner or staging unavailable, a signature, or (none of those) clean and stored, with the stored file's SHA-256 when it could be vouched for.</summary>
 internal readonly record struct ScanVerdict(
-    bool Lost = false, bool Unavailable = false, string? Signature = null, bool StagingUnavailable = false, bool TimedOut = false);
+    bool Lost = false, bool Unavailable = false, string? Signature = null, bool StagingUnavailable = false, bool TimedOut = false,
+    string? ContentSha256 = null);

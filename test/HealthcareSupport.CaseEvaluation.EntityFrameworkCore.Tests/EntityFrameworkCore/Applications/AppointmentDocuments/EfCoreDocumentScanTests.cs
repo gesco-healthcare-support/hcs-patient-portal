@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Tasks;
 using HealthcareSupport.CaseEvaluation.Appointments;
@@ -490,6 +491,141 @@ public class EfCoreDocumentScanTests
         await _storage.Received(1).SaveAsync(Arg.Any<string>(), Arg.Any<Stream>(), Arg.Any<bool>(), Arg.Any<CancellationToken>());
         _mail.Sent.Count.ShouldBe(mails, "a rerun (a crashed worker, a sweeper pickup) sends nothing twice");
     }
+
+    // ------------------------------------------------------------------ content hash (2026-12-21)
+
+    [Fact]
+    public async Task A_clean_check_records_the_sha256_of_exactly_the_bytes_that_were_stored()
+    {
+        var stored = StorageReads();
+        var appointmentId = await CreateAppointmentAsync();
+        var dto = await UploadAsync(appointmentId, "TEST-hash.pdf");
+        var scan = await QueuedScanAsync(dto.Id);
+
+        (await ProcessAsync(scan!.Id)).ShouldBe(DocumentScanOutcome.Clean);
+
+        var document = await DocumentAsync(dto.Id);
+        stored.Single().ShouldBe(PdfBytes, "the storage client received the whole file");
+        document.ContentSha256.ShouldBe(Sha256Of(stored.Single()));
+        document.ContentSha256.ShouldBe(Sha256Of(PdfBytes), "and that is the hash of the source bytes");
+        document.ContentSha256!.Length.ShouldBe(64);
+    }
+
+    [Fact]
+    public async Task A_replacement_keeps_the_old_hash_on_its_version_row_and_the_document_takes_the_new_one()
+    {
+        var oldHash = new string('1', 64);
+        var stored = StorageReads();
+        var appointmentId = await CreateAppointmentAsync();
+        var rejectedId = await InsertRejectedAsync(appointmentId);
+        await InOfficeAsync(async () =>
+        {
+            var row = await _documentRepository.GetAsync(rejectedId);
+            row.ContentSha256 = oldHash;
+            await _documentRepository.UpdateAsync(row, autoSave: true);
+        });
+        await ReplaceAsync(rejectedId, "TEST-new.pdf");
+        var scan = await QueuedScanAsync(rejectedId);
+
+        (await ProcessAsync(scan!.Id)).ShouldBe(DocumentScanOutcome.Clean);
+
+        (await DocumentAsync(rejectedId)).ContentSha256.ShouldBe(Sha256Of(stored.Single()));
+        var version = (await InOfficeAsync(() => _versions.GetListAsync(v => v.AppointmentDocumentId == rejectedId))).ShouldHaveSingleItem();
+        version.ContentSha256.ShouldBe(oldHash, "the superseded file keeps its own hash");
+    }
+
+    [Fact]
+    public async Task A_replacement_whose_hash_cannot_be_vouched_for_leaves_the_document_null_not_the_old_hash()
+    {
+        var oldHash = new string('2', 64);
+        StorageReads(sloppy: true);
+        var appointmentId = await CreateAppointmentAsync();
+        var rejectedId = await InsertRejectedAsync(appointmentId);
+        await InOfficeAsync(async () =>
+        {
+            var row = await _documentRepository.GetAsync(rejectedId);
+            row.ContentSha256 = oldHash;
+            await _documentRepository.UpdateAsync(row, autoSave: true);
+        });
+        await ReplaceAsync(rejectedId, "TEST-new.pdf");
+        var scan = await QueuedScanAsync(rejectedId);
+
+        (await ProcessAsync(scan!.Id)).ShouldBe(DocumentScanOutcome.Clean);
+
+        (await DocumentAsync(rejectedId)).ContentSha256.ShouldBeNull("the old file's hash must never describe the new file");
+        (await InOfficeAsync(() => _versions.GetListAsync(v => v.AppointmentDocumentId == rejectedId)))
+            .ShouldHaveSingleItem().ContentSha256.ShouldBe(oldHash);
+    }
+
+    [Fact]
+    public async Task A_storage_read_that_seeks_back_to_the_start_still_records_the_right_hash()
+    {
+        // A retry inside the storage client re-reads from the top: the answer must still be one clean pass.
+        var stored = StorageReads(rereadFromTop: true);
+        var appointmentId = await CreateAppointmentAsync();
+        var dto = await UploadAsync(appointmentId, "TEST-retry.pdf");
+        var scan = await QueuedScanAsync(dto.Id);
+
+        (await ProcessAsync(scan!.Id)).ShouldBe(DocumentScanOutcome.Clean);
+
+        stored.Single().ShouldBe(PdfBytes);
+        (await DocumentAsync(dto.Id)).ContentSha256.ShouldBe(Sha256Of(PdfBytes));
+    }
+
+    [Fact]
+    public async Task A_storage_read_that_skips_or_repeats_part_of_the_file_records_no_hash_and_warns()
+    {
+        var logs = new RecordingLoggerProvider();
+        GetRequiredService<ILoggerFactory>().AddProvider(logs);
+        StorageReads(sloppy: true);
+        var appointmentId = await CreateAppointmentAsync();
+        var dto = await UploadAsync(appointmentId, "TEST-sloppy.pdf");
+        var scan = await QueuedScanAsync(dto.Id);
+
+        (await ProcessAsync(scan!.Id)).ShouldBe(DocumentScanOutcome.Clean, "a missing hash never blocks the upload");
+
+        var document = await DocumentAsync(dto.Id);
+        document.Status.ShouldBe(DocumentStatus.Accepted);
+        document.ContentSha256.ShouldBeNull("null, never a wrong hash");
+        logs.Entries.ShouldContain(e => e.Message.Contains("no content hash recorded", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// Makes the storage stand-in read the stream it is given, as the MinIO client does, and returns what it
+    /// received. <paramref name="sloppy"/> reads a part twice and skips another, <paramref name="rereadFromTop"/>
+    /// reads half, seeks back to 0 and reads it all.
+    /// </summary>
+    private List<byte[]> StorageReads(bool sloppy = false, bool rereadFromTop = false)
+    {
+        var received = new List<byte[]>();
+        _storage.SaveAsync(Arg.Any<string>(), Arg.Any<Stream>(), Arg.Any<bool>(), Arg.Any<CancellationToken>())
+            .Returns(async call =>
+            {
+                var stream = call.Arg<Stream>();
+                var buffer = new byte[16];
+                if (sloppy)
+                {
+                    await stream.ReadExactlyAsync(buffer);
+                    stream.Position = 8;
+                    await stream.ReadExactlyAsync(buffer);
+                    received.Add(PdfBytes);
+                    return;
+                }
+
+                if (rereadFromTop)
+                {
+                    await stream.ReadExactlyAsync(buffer);
+                    stream.Position = 0;
+                }
+
+                using var all = new MemoryStream();
+                await stream.CopyToAsync(all);
+                received.Add(all.ToArray());
+            });
+        return received;
+    }
+
+    private static string Sha256Of(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
 
     // ------------------------------------------------------------------ helpers
 
