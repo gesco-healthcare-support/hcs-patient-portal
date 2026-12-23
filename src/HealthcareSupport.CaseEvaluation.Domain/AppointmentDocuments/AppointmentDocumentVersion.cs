@@ -42,6 +42,9 @@ public class AppointmentDocumentVersion : Entity<Guid>, IMultiTenant, IHasCreati
 
     public virtual long FileSize { get; protected set; }
 
+    /// <summary>The replaced file's SHA-256 (lower-case hex), copied from the document; null when it had none.</summary>
+    public virtual string? ContentSha256 { get; protected set; }
+
     /// <summary>
     /// Who uploaded the replaced file. <see cref="Guid.Empty"/> when it arrived through the emailed
     /// link, matching what the document row itself records for such an upload.
@@ -81,6 +84,7 @@ public class AppointmentDocumentVersion : Entity<Guid>, IMultiTenant, IHasCreati
         FileName = replaced.FileName;
         ContentType = replaced.ContentType;
         FileSize = replaced.FileSize;
+        ContentSha256 = replaced.ContentSha256;
         UploadedByUserId = replaced.UploadedByUserId;
         Status = replaced.Status;
         RejectionReason = replaced.RejectionReason;

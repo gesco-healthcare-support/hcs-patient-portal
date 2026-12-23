@@ -7,6 +7,9 @@ public static class AppointmentDocumentConsts
     public const int DocumentNameMaxLength = 200;
     public const int BlobNameMaxLength = 100;
 
+    /// <summary>A SHA-256 as lower-case hex: 64 characters.</summary>
+    public const int ContentSha256Length = 64;
+
     /// <summary>G-03-03: free-text label captured when the uploader picks the
     /// "Other" document-type option. Matches AppointmentDocumentType.NameMaxLength.</summary>
     public const int OtherDocumentTypeNameMaxLength = 100;

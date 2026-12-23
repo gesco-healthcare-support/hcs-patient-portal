@@ -154,6 +154,7 @@ public class DocumentAndPacketManagerPathTests
         {
             Status = DocumentStatus.Rejected,
             RejectionReason = "TEST wrong form",
+            ContentSha256 = new string('d', 64),
         };
 
         var version = await manager.RecordReplacedFileAsync(document, replacer);
@@ -166,6 +167,7 @@ public class DocumentAndPacketManagerPathTests
         version.FileName.ShouldBe("first.pdf");
         version.ContentType.ShouldBe("application/pdf");
         version.FileSize.ShouldBe(42);
+        version.ContentSha256.ShouldBe(new string('d', 64), "each superseded file keeps its own hash");
         version.UploadedByUserId.ShouldBe(uploader);
         version.Status.ShouldBe(DocumentStatus.Rejected);
         version.RejectionReason.ShouldBe("TEST wrong form");

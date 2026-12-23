@@ -55,6 +55,22 @@ public class DocumentUpdateSerializerTests
     }
 
     [Fact]
+    public void SerializeDocumentEntries_EmitsTheContentHash_AndAnExplicitNullWhenThereIsNone()
+    {
+        var withHash = SampleEntry();
+        withHash.Sha256 = new string('c', 64);
+        var withoutHash = SampleEntry();
+
+        var json = IntakePayloadSerializer.SerializeDocumentEntries(new List<IntakeDocumentEntry> { withHash, withoutHash });
+
+        using var parsed = JsonDocument.Parse(json);
+        parsed.RootElement[0].GetProperty("sha256").GetString().ShouldBe(new string('c', 64));
+        // Nulls are never omitted (IntakePayloadSerializer): the key is present and explicitly null.
+        var second = parsed.RootElement[1].GetProperty("sha256");
+        second.ValueKind.ShouldBe(JsonValueKind.Null);
+    }
+
+    [Fact]
     public void SerializeDocumentEntries_WithNoEntries_EmitsAnEmptyArray()
     {
         // Never an empty object or null: the receiver treats the array as the authoritative set.
