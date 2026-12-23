@@ -78,7 +78,7 @@ public class LargeUploadsRealAuthorizationTests : CaseEvaluationRealAuthorizatio
 
         var state = await RunAsHostAsync(SupervisorRoleName, sp => sp.GetRequiredService<ILargeUploadsSettingsAppService>().GetAsync(otherId));
         state.Enabled.ShouldBeFalse();
-        state.MaxMegabytes.ShouldBe(2048);
+        state.MaxMegabytes.ShouldBe(512);
 
         await Should.ThrowAsync<AbpAuthorizationException>(() => RunAsHostAsync(
             SupervisorRoleName, sp => sp.GetRequiredService<ILargeUploadsSettingsAppService>().SetAsync(otherId, true, 250)));
@@ -108,7 +108,7 @@ public class LargeUploadsRealAuthorizationTests : CaseEvaluationRealAuthorizatio
 
         var other = await RunAsHostAsync(SupervisorRoleName, sp => sp.GetRequiredService<ILargeUploadsSettingsAppService>().GetAsync(otherId));
         other.Enabled.ShouldBeFalse("turning one office on leaves another off");
-        other.MaxMegabytes.ShouldBe(2048);
+        other.MaxMegabytes.ShouldBe(512);
 
         var read = await RunAsHostAsync(SupervisorRoleName, sp => sp.GetRequiredService<ILargeUploadsSettingsAppService>().GetAsync(officeId));
         read.Enabled.ShouldBeTrue();

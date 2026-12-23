@@ -52,14 +52,17 @@ public static class UploadSessionConsts
     /// <summary>The lowest and highest value of the per-office size setting, in megabytes (MiB).</summary>
     public const int MinOfficeMegabytes = 11;
 
-    public const int MaxOfficeMegabytes = 2048;
+    public const int MaxOfficeMegabytes = 512;
 
     private const long BytesPerMegabyte = 1024L * 1024;
 
     /// <summary>
     /// The most a file may be in an office whose size setting reads <paramref name="rawSetting"/>: the setting in
-    /// megabytes, never above the hard 2 GB code ceiling. A value that is missing, not a whole number, or outside
-    /// 11..2048 counts as 2048, so a damaged setting can never lift the ceiling and never locks uploads below it.
+    /// megabytes, never above the hard code ceiling. A value that is missing, not a whole number, or outside
+    /// 11..512 counts as 512, so a damaged setting can never lift the ceiling and never locks uploads below it.
+    /// 512 is deliberately well under libclamav's internal 1,073,741,824-byte allocation cap: above that cap
+    /// ClamAV refuses the file outright, so it can only ever end Quarantined, never Accepted (measured 2026-12-22).
+    /// Falling back to the MAXIMUM is kept on purpose; it is safe only while the maximum is safe, which it now is.
     /// </summary>
     public static long EffectiveCeilingBytes(string? rawSetting) =>
         Math.Min(CeilingBytes, ParseOfficeMegabytes(rawSetting) * BytesPerMegabyte);

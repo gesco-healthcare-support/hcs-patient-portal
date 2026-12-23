@@ -572,7 +572,7 @@ public class EfCoreChunkedUploadTests
     [Fact]
     public async Task The_size_limit_is_per_office_and_defaults_to_the_2_GB_ceiling()
     {
-        // No limit stored for the office: the 2 GB constant applies (2048 MiB is above it, so the constant wins).
+        // No limit stored for the office: it falls back to the 512 MB office maximum, which now binds before the 2 GB constant.
         await SetOfficeAsync(true);
         var appointmentId = await CreateAppointmentAsync();
 

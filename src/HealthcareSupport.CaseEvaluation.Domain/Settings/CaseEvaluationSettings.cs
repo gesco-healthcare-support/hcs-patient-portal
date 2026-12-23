@@ -54,10 +54,10 @@ public static class CaseEvaluationSettings
         public const string LargeFilesEnabled = UploadsPrefix + ".LargeFilesEnabled";
 
         /// <summary>
-        /// Per-office largest file for chunked uploads, in megabytes: 11 to 2048, default 2048. Written and read
+        /// Per-office largest file for chunked uploads, in megabytes: 11 to 512, default 256. Written and read
         /// exactly like <see cref="LargeFilesEnabled"/>. The office's ceiling is this value, never above the 2 GB
         /// code constant, so an office can start low and be raised by a settings save, not a deploy. A stored value
-        /// that is missing, unparsable or out of range reads as 2048.
+        /// that is missing, unparsable or out of range reads as 512 (the maximum).
         /// </summary>
         public const string LargeFilesMaxMegabytes = UploadsPrefix + ".LargeFilesMaxMegabytes";
     }

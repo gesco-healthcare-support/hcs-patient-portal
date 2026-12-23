@@ -43,18 +43,19 @@ public class UploadSessionTests
     }
 
     [Theory]
-    [InlineData(null, 2048)]
-    [InlineData("", 2048)]
-    [InlineData("2048", 2048)]
+    [InlineData(null, 512)]
+    [InlineData("", 512)]
+    [InlineData("512", 512)]
     [InlineData("250", 250)]
     [InlineData("11", 11)]
-    [InlineData("10", 2048)]
-    [InlineData("2049", 2048)]
-    [InlineData("-5", 2048)]
-    [InlineData("250.5", 2048)]
-    [InlineData("TEST-garbage", 2048)]
-    [InlineData("99999999999999", 2048)]
-    public void A_stored_size_that_is_missing_garbage_or_out_of_range_reads_as_2048(string? raw, int expectedMegabytes)
+    [InlineData("10", 512)]
+    [InlineData("513", 512)]
+    [InlineData("2048", 512)]
+    [InlineData("-5", 512)]
+    [InlineData("250.5", 512)]
+    [InlineData("TEST-garbage", 512)]
+    [InlineData("99999999999999", 512)]
+    public void A_stored_size_that_is_missing_garbage_or_out_of_range_reads_as_the_512_maximum(string? raw, int expectedMegabytes)
     {
         UploadSessionConsts.ParseOfficeMegabytes(raw).ShouldBe(expectedMegabytes);
     }
@@ -63,9 +64,16 @@ public class UploadSessionTests
     public void The_effective_ceiling_is_the_setting_in_megabytes_and_never_above_the_code_constant()
     {
         UploadSessionConsts.EffectiveCeilingBytes("250").ShouldBe(250L * 1024 * 1024);
-        UploadSessionConsts.EffectiveCeilingBytes("2048").ShouldBe(UploadSessionConsts.CeilingBytes, "2048 MiB is above 2e9, so the constant wins");
-        UploadSessionConsts.EffectiveCeilingBytes(null).ShouldBe(UploadSessionConsts.CeilingBytes);
-        UploadSessionConsts.EffectiveCeilingBytes("garbage").ShouldBe(UploadSessionConsts.CeilingBytes);
+
+        // Since the office maximum came down to 512 MB the OFFICE value always binds first: 512 MiB is well
+        // below the 2e9 code constant, so Math.Min never picks CeilingBytes through this path any more.
+        // Before, 2048 MiB (2,147,483,648) exceeded 2e9 and the constant won. That relationship is inverted.
+        var maxBytes = (long)UploadSessionConsts.MaxOfficeMegabytes * 1024 * 1024;
+        maxBytes.ShouldBeLessThan(UploadSessionConsts.CeilingBytes);
+        UploadSessionConsts.EffectiveCeilingBytes("512").ShouldBe(maxBytes);
+        UploadSessionConsts.EffectiveCeilingBytes("2048").ShouldBe(maxBytes, "out of range, so it falls back to the 512 maximum");
+        UploadSessionConsts.EffectiveCeilingBytes(null).ShouldBe(maxBytes);
+        UploadSessionConsts.EffectiveCeilingBytes("garbage").ShouldBe(maxBytes);
     }
 
     [Fact]
@@ -171,6 +179,26 @@ public class UploadSessionTests
     {
         Should.Throw<ArgumentOutOfRangeException>(() => NewSession(0));
         Should.Throw<ArgumentOutOfRangeException>(() => NewSession(UploadSessionConsts.CeilingBytes + 1));
+    }
+
+    /// <summary>
+    /// Pins the per-office ceiling. 512 MB is NOT arbitrary and must not be raised without deciding to.
+    /// libclamav refuses to scan any file needing an allocation above 1,073,741,824 bytes
+    /// ("cli_max_calloc(): File or section is too large to scan"). Above that cap a file can only ever end
+    /// Quarantined, never Accepted -- measured on a real 2 GB upload 2026-12-22, which took 37 scan attempts
+    /// over ~1 hour before quarantining. A 1 GiB file passed, but sits EXACTLY on the cap with zero margin,
+    /// so the ceiling is deliberately set well below it rather than at the proven failure boundary.
+    /// Raising this means re-testing against clamd, not just editing the number.
+    /// </summary>
+    [Fact]
+    public void The_per_office_ceiling_stays_well_under_the_clamav_allocation_cap()
+    {
+        UploadSessionConsts.MaxOfficeMegabytes.ShouldBe(512);
+        UploadSessionConsts.MinOfficeMegabytes.ShouldBe(11);
+
+        const long clamavAllocationCapBytes = 1073741824L;
+        var ceilingBytes = (long)UploadSessionConsts.MaxOfficeMegabytes * 1024 * 1024;
+        ceilingBytes.ShouldBeLessThan(clamavAllocationCapBytes);
     }
 }
 

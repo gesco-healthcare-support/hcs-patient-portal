@@ -9,6 +9,6 @@ public class LargeUploadsStateDto
 
     public bool Enabled { get; set; }
 
-    /// <summary>The largest file this office accepts through large uploads, in megabytes: 11 to 2048.</summary>
+    /// <summary>The largest file this office accepts through large uploads, in megabytes: 11 to 512.</summary>
     public int MaxMegabytes { get; set; }
 }
