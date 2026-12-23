@@ -207,9 +207,12 @@ public class UploadSessionTests
         UploadSessionConsts.DefaultOfficeMegabytes.ShouldBeGreaterThanOrEqualTo(UploadSessionConsts.MinOfficeMegabytes);
         UploadSessionConsts.DefaultOfficeMegabytes.ShouldBeLessThanOrEqualTo(UploadSessionConsts.MaxOfficeMegabytes);
 
+        // Named officeMaxBytes, NOT ceilingBytes: in this file CeilingBytes already means the 2 GB
+        // code constant, and two different quantities sharing one word three lines apart is the exact
+        // confusion this whole change came out of.
         const long clamavAllocationCapBytes = 1073741824L;
-        var ceilingBytes = (long)UploadSessionConsts.MaxOfficeMegabytes * 1024 * 1024;
-        ceilingBytes.ShouldBeLessThan(clamavAllocationCapBytes);
+        var officeMaxBytes = (long)UploadSessionConsts.MaxOfficeMegabytes * 1024 * 1024;
+        officeMaxBytes.ShouldBeLessThan(clamavAllocationCapBytes);
     }
 }
 

@@ -48,7 +48,8 @@ endpoints.
 - **Uploaded documents** (`AppointmentDocumentsComponent`, `MyDocumentsComponent`) go through
   `DocumentTicketDownloader`: an authorized POST issues a one-time, 60 s ticket, then a plain link
   to `/api/app/document-download/{ticket}`, so the browser streams the file to disk. Never fetch a
-  document as a Blob: it holds the whole file in memory, and uploads go up to 2 GB.
+  document as a Blob: it holds the whole file in memory, and uploads go up to the office limit
+  (512 MB maximum; see `UploadSessionConsts.MaxOfficeMegabytes`).
 - **Small generated files** (packets, demographics, reports, the logo) still use `HttpClient.get`
   with `responseType: 'blob'`: create a temporary `<a>` anchor, click it programmatically, then
   revoke the object URL.

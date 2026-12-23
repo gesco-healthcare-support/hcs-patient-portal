@@ -96,7 +96,7 @@ describe('AppointmentDocumentsComponent large uploads', () => {
     Object.defineProperty(f, 'size', { value: bytes });
     return f;
   };
-  const on = (maxMegabytes = '2048'): LargeUploadSettings => ({ enabled: 'true', maxMegabytes });
+  const on = (maxMegabytes = '512'): LargeUploadSettings => ({ enabled: 'true', maxMegabytes });
   const doc = (over: Partial<AppointmentDocumentDto> = {}): AppointmentDocumentDto =>
     ({
       id: 'doc-1',
@@ -294,7 +294,7 @@ describe('AppointmentDocumentsComponent large uploads', () => {
         (onOne.fixture.nativeElement as HTMLElement).querySelector(
           '[data-testid="large-file-limit"]',
         )?.textContent,
-      ).toContain('2 GB');
+      ).toContain('512 MB');
     });
   });
 });
