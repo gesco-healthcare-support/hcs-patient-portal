@@ -65,9 +65,14 @@ public class UploadSessionTests
     {
         UploadSessionConsts.EffectiveCeilingBytes("250").ShouldBe(250L * 1024 * 1024);
 
-        // Since the office maximum came down to 512 MB the OFFICE value always binds first: 512 MiB is well
-        // below the 2e9 code constant, so Math.Min never picks CeilingBytes through this path any more.
-        // Before, 2048 MiB (2,147,483,648) exceeded 2e9 and the constant won. That relationship is inverted.
+        // DO NOT "simplify" these back to asserting CeilingBytes. The relationship INVERTED when the office
+        // maximum came down to 512 MB, and the old assertions are now false rather than merely redundant.
+        //   BEFORE: max 2048 MiB = 2,147,483,648 B EXCEEDED CeilingBytes (2e9), so Math.Min picked the
+        //           constant, and null/garbage/out-of-range all read as CeilingBytes. Asserting that was correct.
+        //   NOW:    max 512 MiB = 536,870,912 B is well BELOW CeilingBytes, so Math.Min always picks the OFFICE
+        //           value and CeilingBytes is unreachable through this path. Asserting CeilingBytes here would
+        //           pass only if someone raised the office maximum back above ~1907 MiB -- which is exactly the
+        //           change this test exists to catch.
         var maxBytes = (long)UploadSessionConsts.MaxOfficeMegabytes * 1024 * 1024;
         maxBytes.ShouldBeLessThan(UploadSessionConsts.CeilingBytes);
         UploadSessionConsts.EffectiveCeilingBytes("512").ShouldBe(maxBytes);
