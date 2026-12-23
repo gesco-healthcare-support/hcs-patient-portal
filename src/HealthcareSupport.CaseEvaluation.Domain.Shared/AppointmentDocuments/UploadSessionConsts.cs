@@ -54,6 +54,22 @@ public static class UploadSessionConsts
 
     public const int MaxOfficeMegabytes = 512;
 
+    /// <summary>
+    /// What an office gets when it has stored no limit of its own: the value
+    /// <c>CaseEvaluationSettingDefinitionProvider</c> defines for
+    /// <c>Uploads.LargeFilesMaxMegabytes</c>.
+    /// </summary>
+    /// <remarks>
+    /// NOT the same as <see cref="MaxOfficeMegabytes"/>, and the difference is load-bearing.
+    /// An office with nothing stored resolves to THIS (the real ISettingManager returns the
+    /// defined default); a stored value that is missing, not a whole number, or outside
+    /// <see cref="MinOfficeMegabytes"/>..<see cref="MaxOfficeMegabytes"/> fails open to the
+    /// MAXIMUM instead. While default and maximum were both 2048 those two paths were
+    /// indistinguishable and no test could tell them apart; they are distinguishable now.
+    /// Keep this in step with the provider, which reads it.
+    /// </remarks>
+    public const int DefaultOfficeMegabytes = 256;
+
     private const long BytesPerMegabyte = 1024L * 1024;
 
     /// <summary>

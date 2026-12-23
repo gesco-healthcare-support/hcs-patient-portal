@@ -522,16 +522,22 @@ public class EfCoreChunkedUploadTests
     // ------------------------------------------------------------------ ceilings
 
     [Fact]
-    public async Task A_declared_size_over_two_billion_bytes_is_refused_at_create_and_exactly_two_billion_is_accepted()
+    public async Task A_declared_size_over_the_office_ceiling_is_refused_at_create_and_exactly_the_ceiling_is_accepted()
     {
         await SetOfficeAsync(true);
         var appointmentId = await CreateAppointmentAsync();
 
-        var over = await CatchAsync(() => CreateSessionAsync(UserA, appointmentId, "TEST-a.pdf", UploadSessionConsts.CeilingBytes + 1));
-        over.Code.ShouldBe(CaseEvaluationDomainErrorCodes.UploadsFileTooLarge);
+        // SetOfficeAsync(true) stores no megabytes, so the office resolves to the DEFAULT (not the maximum --
+        // the real ISettingManager returns the defined default). That default now binds well before the 2 GB
+        // code constant, so BOTH the refusal edge and the error CODE moved: it is OfficeLimitExceeded now,
+        // not FileTooLarge. Previously default == maximum == 2048 MiB, which exceeded CeilingBytes, so the
+        // code constant won and this test declared CeilingBytes.
+        var officeCeiling = (long)UploadSessionConsts.DefaultOfficeMegabytes * 1024 * 1024;
+        var over = await CatchAsync(() => CreateSessionAsync(UserA, appointmentId, "TEST-a.pdf", officeCeiling + 1));
+        over.Code.ShouldBe(CaseEvaluationDomainErrorCodes.UploadsOfficeLimitExceeded);
 
-        var edge = await CreateSessionAsync(UserA, appointmentId, "TEST-a.pdf", UploadSessionConsts.CeilingBytes);
-        edge.TotalChunks.ShouldBe(239);
+        var edge = await CreateSessionAsync(UserA, appointmentId, "TEST-a.pdf", officeCeiling);
+        edge.TotalChunks.ShouldBe((int)((officeCeiling + UploadSessionConsts.ChunkSizeBytes - 1) / UploadSessionConsts.ChunkSizeBytes));
         var empty = await CatchAsync(() => CreateSessionAsync(UserA, appointmentId, "TEST-b.pdf", 0));
         empty.Code.ShouldBe(CaseEvaluationDomainErrorCodes.AppointmentDocumentFileEmpty);
     }
@@ -570,13 +576,19 @@ public class EfCoreChunkedUploadTests
     }
 
     [Fact]
-    public async Task The_size_limit_is_per_office_and_defaults_to_the_2_GB_ceiling()
+    public async Task The_size_limit_is_per_office_and_defaults_to_the_office_maximum()
     {
-        // No limit stored for the office: it falls back to the 512 MB office maximum, which now binds before the 2 GB constant.
+        // Nothing stored for the office, so it resolves to the DEFAULT. That is the number a caller actually
+        // meets, and it now binds BEFORE the 2 GB code constant. Previously default == maximum == 2048 MiB,
+        // which exceeded CeilingBytes, so the constant won and this test declared CeilingBytes.
         await SetOfficeAsync(true);
         var appointmentId = await CreateAppointmentAsync();
+        var officeCeiling = (long)UploadSessionConsts.DefaultOfficeMegabytes * 1024 * 1024;
+        officeCeiling.ShouldBeLessThan(UploadSessionConsts.CeilingBytes, "the office default binds first");
 
-        (await CreateSessionAsync(UserA, appointmentId, "TEST-a.pdf", UploadSessionConsts.CeilingBytes)).ShouldNotBeNull();
+        (await CreateSessionAsync(UserA, appointmentId, "TEST-a.pdf", officeCeiling)).ShouldNotBeNull();
+        (await CatchAsync(() => CreateSessionAsync(UserA, appointmentId, "TEST-b.pdf", officeCeiling + 1)))
+            .Code.ShouldBe(CaseEvaluationDomainErrorCodes.UploadsOfficeLimitExceeded);
     }
 
     // ------------------------------------------------------------------ back-pressure
@@ -631,10 +643,10 @@ public class EfCoreChunkedUploadTests
     {
         await SetOfficeAsync(true);
         var appointmentId = await CreateAppointmentAsync();
-        _options.StagedQuotaBytes = 3L * 1000 * 1000 * 1000;
-        await CreateSessionAsync(UserA, appointmentId, "TEST-0.pdf", 1_000_000_000);
-        await CreateSessionAsync(UserA, appointmentId, "TEST-1.pdf", 1_000_000_000);
-        await CreateSessionAsync(UserA, appointmentId, "TEST-2.pdf", 1_000_000_000);
+        _options.StagedQuotaBytes = 600L * 1000 * 1000;
+        await CreateSessionAsync(UserA, appointmentId, "TEST-0.pdf", 200_000_000);
+        await CreateSessionAsync(UserA, appointmentId, "TEST-1.pdf", 200_000_000);
+        await CreateSessionAsync(UserA, appointmentId, "TEST-2.pdf", 200_000_000);
 
         // Nothing has been uploaded to any of them: the reservation is what counts.
         var ex = await CatchAsync(() => CreateSessionAsync(UserB, appointmentId, "TEST-3.pdf", 1_000));
@@ -647,21 +659,21 @@ public class EfCoreChunkedUploadTests
     {
         await SetOfficeAsync(true);
         var appointmentId = await CreateAppointmentAsync();
-        _options.StagedQuotaBytes = 2L * 1000 * 1000 * 1000;
-        var first = await CreateSessionAsync(UserA, appointmentId, "TEST-0.pdf", 1_000_000_000);
-        var second = await CreateSessionAsync(UserA, appointmentId, "TEST-1.pdf", 1_000_000_000);
-        (await CatchAsync(() => CreateSessionAsync(UserB, appointmentId, "TEST-2.pdf", 1_000_000_000)))
+        _options.StagedQuotaBytes = 400L * 1000 * 1000;
+        var first = await CreateSessionAsync(UserA, appointmentId, "TEST-0.pdf", 200_000_000);
+        var second = await CreateSessionAsync(UserA, appointmentId, "TEST-1.pdf", 200_000_000);
+        (await CatchAsync(() => CreateSessionAsync(UserB, appointmentId, "TEST-2.pdf", 200_000_000)))
             .Code.ShouldBe(CaseEvaluationDomainErrorCodes.UploadsStagingQuotaReached);
 
         // Abort frees its reservation at once.
         await AbortAsync(UserA, appointmentId, first.SessionId);
-        (await CreateSessionAsync(UserB, appointmentId, "TEST-2.pdf", 1_000_000_000)).ShouldNotBeNull();
-        (await CatchAsync(() => CreateSessionAsync(UserB, appointmentId, "TEST-3.pdf", 1_000_000_000)))
+        (await CreateSessionAsync(UserB, appointmentId, "TEST-2.pdf", 200_000_000)).ShouldNotBeNull();
+        (await CatchAsync(() => CreateSessionAsync(UserB, appointmentId, "TEST-3.pdf", 200_000_000)))
             .Code.ShouldBe(CaseEvaluationDomainErrorCodes.UploadsStagingQuotaReached);
 
         // So does a session idle past its time, even before the housekeeping job has swept it.
         await BackdateAsync(second.SessionId, "LastActivityAt", DateTime.UtcNow.AddHours(-49));
-        (await CreateSessionAsync(UserB, appointmentId, "TEST-3.pdf", 1_000_000_000)).ShouldNotBeNull();
+        (await CreateSessionAsync(UserB, appointmentId, "TEST-3.pdf", 200_000_000)).ShouldNotBeNull();
     }
 
     [Fact]
@@ -764,7 +776,7 @@ public class EfCoreChunkedUploadTests
     {
         await SetOfficeAsync(true);
         var appointmentId = await CreateAppointmentAsync();
-        _options.StagedQuotaBytes = 5L * 1_000_000_000;
+        _options.StagedQuotaBytes = 1000L * 1_000_000;
         var links = new List<(Guid Doc, Guid Code)>();
         for (var i = 0; i < 10; i++)
         {
@@ -777,7 +789,7 @@ public class EfCoreChunkedUploadTests
         {
             try
             {
-                await LinkCreateAsync(links[i].Doc, links[i].Code, $"203.0.113.{10 + i / 2}", 1_000_000_000);
+                await LinkCreateAsync(links[i].Doc, links[i].Code, $"203.0.113.{10 + i / 2}", 200_000_000);
                 accepted++;
             }
             catch (BusinessException ex)
@@ -786,7 +798,7 @@ public class EfCoreChunkedUploadTests
             }
         }
 
-        accepted.ShouldBe(5, "5 x 1 GB reserves the 5 GB quota; no more");
+        accepted.ShouldBe(5, "5 x 200 MB reserves the 1 GB quota; no more");
         firstRefusal.ShouldNotBeNull().Code.ShouldBe(CaseEvaluationDomainErrorCodes.UploadsStagingQuotaReached);
     }
 

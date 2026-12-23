@@ -200,6 +200,12 @@ public class UploadSessionTests
     {
         UploadSessionConsts.MaxOfficeMegabytes.ShouldBe(512);
         UploadSessionConsts.MinOfficeMegabytes.ShouldBe(11);
+        UploadSessionConsts.DefaultOfficeMegabytes.ShouldBe(256);
+
+        // The default is what an office with nothing stored actually gets, and it is NOT the maximum.
+        // Keep it inside the accepted range, or an office would be born refusing its own default.
+        UploadSessionConsts.DefaultOfficeMegabytes.ShouldBeGreaterThanOrEqualTo(UploadSessionConsts.MinOfficeMegabytes);
+        UploadSessionConsts.DefaultOfficeMegabytes.ShouldBeLessThanOrEqualTo(UploadSessionConsts.MaxOfficeMegabytes);
 
         const long clamavAllocationCapBytes = 1073741824L;
         var ceilingBytes = (long)UploadSessionConsts.MaxOfficeMegabytes * 1024 * 1024;
