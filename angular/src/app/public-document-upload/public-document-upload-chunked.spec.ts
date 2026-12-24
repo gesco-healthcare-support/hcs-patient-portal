@@ -116,14 +116,14 @@ describe('PublicDocumentUploadComponent large uploads', () => {
   });
 
   it('says the office limit in the hint when large files are on', () => {
-    settings = { enabled: 'true', maxMegabytes: '2048' };
+    settings = { enabled: 'true', maxMegabytes: '512' };
     const { fixture } = configure();
     fixture.detectChanges();
-    expect((fixture.nativeElement as HTMLElement).textContent).toContain('up to 2 GB');
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('up to 512 MB');
   });
 
   it('uploads a file over 10 MB in chunks to the emailed-link routes, with no form fields', () => {
-    settings = { enabled: 'true', maxMegabytes: '2048' };
+    settings = { enabled: 'true', maxMegabytes: '512' };
     const { cmp } = configure();
     pick(cmp, 300 * MiB);
     cmp.upload();
@@ -142,7 +142,7 @@ describe('PublicDocumentUploadComponent large uploads', () => {
   });
 
   it('says so when the file had already been uploaded', () => {
-    settings = { enabled: 'true', maxMegabytes: '2048' };
+    settings = { enabled: 'true', maxMegabytes: '512' };
     const { cmp, fixture } = configure();
     pick(cmp, 300 * MiB);
     cmp.upload();
@@ -164,7 +164,7 @@ describe('PublicDocumentUploadComponent large uploads', () => {
   });
 
   it("shows the uploader's plain message on failure and lets the person press Upload again", () => {
-    settings = { enabled: 'true', maxMegabytes: '2048' };
+    settings = { enabled: 'true', maxMegabytes: '512' };
     const { cmp } = configure();
     pick(cmp, 300 * MiB);
     cmp.upload();
@@ -175,7 +175,7 @@ describe('PublicDocumentUploadComponent large uploads', () => {
   });
 
   it('shows the progress bar with Cancel; Cancel goes back to the picker', () => {
-    settings = { enabled: 'true', maxMegabytes: '2048' };
+    settings = { enabled: 'true', maxMegabytes: '512' };
     const { cmp, fixture } = configure();
     pick(cmp, 300 * MiB);
     cmp.upload();
@@ -190,7 +190,7 @@ describe('PublicDocumentUploadComponent large uploads', () => {
   });
 
   it('leaving the page keeps the session (detach, not cancel)', () => {
-    settings = { enabled: 'true', maxMegabytes: '2048' };
+    settings = { enabled: 'true', maxMegabytes: '512' };
     const { cmp, fixture } = configure();
     pick(cmp, 300 * MiB);
     cmp.upload();

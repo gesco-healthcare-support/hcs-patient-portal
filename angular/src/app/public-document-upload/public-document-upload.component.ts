@@ -115,7 +115,7 @@ export class PublicDocumentUploadComponent implements OnDestroy {
   /** The chunked upload in flight, or null. */
   chunkedHandle: ChunkedUploadHandle | null = null;
 
-  /** "10 MB" while large files are off; the office's limit ("2 GB") when they are on. */
+  /** "10 MB" while large files are off; the office's limit ("512 MB" at most) when they are on. */
   get limitText(): string {
     return uploadLimitText(this.policy.limitBytes());
   }
