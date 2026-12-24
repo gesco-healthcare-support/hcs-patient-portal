@@ -5,6 +5,6 @@ public class LargeUploadsSetInput
 {
     public bool Enabled { get; set; }
 
-    /// <summary>The largest file in megabytes, 11 to 2048.</summary>
+    /// <summary>The largest file in megabytes, 11 to 512.</summary>
     public int MaxMegabytes { get; set; }
 }

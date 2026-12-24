@@ -17,7 +17,18 @@ export const LARGE_UPLOAD_CEILING_BYTES = 2_000_000_000;
 
 const BYTES_PER_MEGABYTE = 1024 * 1024;
 const MIN_OFFICE_MEGABYTES = 11;
-const MAX_OFFICE_MEGABYTES = 2048;
+
+/**
+ * The server's `UploadSessionConsts.MaxOfficeMegabytes`. Exported so a drift test can pin it against the
+ * C# constant; the two must agree or the browser advertises a limit the server then refuses.
+ *
+ * DO NOT raise this without re-reading the clamp in `officeLimitBytes`. At 512 MiB the office maximum
+ * (536,870,912) is far BELOW `LARGE_UPLOAD_CEILING_BYTES` (2,000,000,000), so the Math.min can never
+ * pick the ceiling and is pure defence in depth. It becomes live again only at 1908 MiB or more
+ * (2e9 / 1 MiB = 1907.35). Raising this past 1907 silently changes which of the two limits binds first --
+ * the same inversion that moved the server's refusal from FileTooLarge to OfficeLimitExceeded.
+ */
+export const MAX_OFFICE_MEGABYTES = 512;
 
 /** The two raw setting values exactly as the application configuration serves them (strings or missing). */
 export interface LargeUploadSettings {
@@ -39,8 +50,13 @@ export function isLargeUploadEnabled(settings: LargeUploadSettings): boolean {
 }
 
 /**
- * The office's largest file in bytes when large files are on. Mirrors the server: a value that is not a whole
- * number from 11 to 2048 counts as 2048, and the result never goes above the 2,000,000,000 byte ceiling.
+ * The office's largest file in bytes when large files are on. Mirrors the server: a value that is not a
+ * whole number from `MIN_OFFICE_MEGABYTES` to `MAX_OFFICE_MEGABYTES` fails open to the MAXIMUM, and the
+ * result never goes above the 2,000,000,000 byte ceiling.
+ *
+ * Note the maximum is not the same as the office DEFAULT. An office with nothing stored gets the server's
+ * defined default (256 MB) because the server resolves the setting; only a value that is missing here, or
+ * unparsable, or out of range, falls open to the maximum.
  */
 export function officeLimitBytes(maxMegabytes: string | null | undefined): number {
   const raw = (maxMegabytes ?? '').trim();

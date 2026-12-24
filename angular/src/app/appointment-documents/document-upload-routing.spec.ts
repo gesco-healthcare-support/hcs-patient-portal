@@ -1,5 +1,6 @@
 import {
   LARGE_UPLOAD_CEILING_BYTES,
+  MAX_OFFICE_MEGABYTES,
   chooseUploadRoute,
   fileTooLargeMessage,
   officeLimitBytes,
@@ -9,7 +10,7 @@ import {
 import { MAX_DOCUMENT_UPLOAD_BYTES } from './document-upload.constants';
 
 const MiB = 1024 * 1024;
-const on = (maxMegabytes: string | null | undefined = '2048') => ({
+const on = (maxMegabytes: string | null | undefined = '512') => ({
   enabled: 'true',
   maxMegabytes,
 });
@@ -20,14 +21,14 @@ describe('document upload routing', () => {
       route: 'single',
       limitBytes: MAX_DOCUMENT_UPLOAD_BYTES,
     });
-    expect(chooseUploadRoute(50 * MiB, { enabled: null, maxMegabytes: '2048' }).route).toBe(
+    expect(chooseUploadRoute(50 * MiB, { enabled: null, maxMegabytes: '512' }).route).toBe(
       'single',
     );
   });
 
   it('treats anything but the exact value "true" as OFF', () => {
     for (const enabled of ['false', 'True', 'TRUE', '1', 'yes', ' true', '']) {
-      expect(chooseUploadRoute(50 * MiB, { enabled, maxMegabytes: '2048' }).route).toBe('single');
+      expect(chooseUploadRoute(50 * MiB, { enabled, maxMegabytes: '512' }).route).toBe('single');
     }
   });
 
@@ -47,15 +48,24 @@ describe('document upload routing', () => {
     expect(choice.limitBytes).toBe(500 * MiB);
   });
 
-  it('never goes above the 2,000,000,000 byte server ceiling, although 2048 MiB is more', () => {
-    expect(officeLimitBytes('2048')).toBe(LARGE_UPLOAD_CEILING_BYTES);
-    expect(chooseUploadRoute(LARGE_UPLOAD_CEILING_BYTES, on('2048')).route).toBe('chunked');
-    expect(chooseUploadRoute(LARGE_UPLOAD_CEILING_BYTES + 1, on('2048')).route).toBe('single');
+  // This REPLACES a test named "never goes above the 2,000,000,000 byte server ceiling, although 2048 MiB
+  // is more", which asserted officeLimitBytes('2048') === LARGE_UPLOAD_CEILING_BYTES. That held only while
+  // the office maximum EXCEEDED the ceiling. At 512 MiB it does not, so every path through officeLimitBytes
+  // now yields at most 536,870,912 and the Math.min can never pick the ceiling. The old test could not be
+  // repaired: the range check rejects any input big enough to reach the clamp, so any rewrite would have
+  // passed vacuously. Pin the RELATIONSHIP instead -- that is the thing whose change would make the clamp
+  // live again, and it is what a reader needs to know.
+  it('keeps the office maximum below the hard server ceiling, so the clamp stays unreachable', () => {
+    const officeMaxBytes = MAX_OFFICE_MEGABYTES * MiB;
+    expect(officeMaxBytes).toBeLessThan(LARGE_UPLOAD_CEILING_BYTES);
+    expect(officeLimitBytes(String(MAX_OFFICE_MEGABYTES))).toBe(officeMaxBytes);
   });
 
-  it('reads a missing, unparsable or out-of-range size as 2048, like the server', () => {
-    for (const raw of [undefined, null, '', 'abc', '10', '2049', '-5', '1.5', '0x20', '1e3']) {
-      expect(officeLimitBytes(raw)).toBe(LARGE_UPLOAD_CEILING_BYTES);
+  // Named for the maximum rather than a number: the old name hardcoded 2048 and went stale the moment the
+  // constant moved, which is exactly how the clamp test above came to mislead.
+  it('reads a missing, unparsable or out-of-range size as the office maximum, like the server', () => {
+    for (const raw of [undefined, null, '', 'abc', '10', '513', '-5', '1.5', '0x20', '1e3']) {
+      expect(officeLimitBytes(raw)).toBe(MAX_OFFICE_MEGABYTES * MiB);
     }
     expect(officeLimitBytes('11')).toBe(11 * MiB);
   });

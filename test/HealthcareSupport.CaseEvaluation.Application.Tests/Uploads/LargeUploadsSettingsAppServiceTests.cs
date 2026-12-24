@@ -74,7 +74,7 @@ public class LargeUploadsSettingsAppServiceTests
     }
 
     [Fact]
-    public void The_switch_defaults_to_off_and_the_size_to_2048_in_the_setting_definitions()
+    public void The_switch_defaults_to_off_and_the_size_to_256_in_the_setting_definitions()
     {
         var context = new Volo.Abp.Settings.SettingDefinitionContext(new Dictionary<string, Volo.Abp.Settings.SettingDefinition>());
         new CaseEvaluationSettingDefinitionProvider(new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build())
@@ -86,23 +86,23 @@ public class LargeUploadsSettingsAppServiceTests
         enabled.IsInherited.ShouldBeTrue();
 
         var size = context.GetOrNull(CaseEvaluationSettings.UploadsPolicy.LargeFilesMaxMegabytes).ShouldNotBeNull();
-        size.DefaultValue.ShouldBe("2048");
+        size.DefaultValue.ShouldBe("256");
         size.IsVisibleToClients.ShouldBeTrue();
         size.IsInherited.ShouldBeTrue();
     }
 
     [Fact]
-    public async Task An_office_with_nothing_stored_reads_off_and_2048()
+    public async Task An_office_with_nothing_stored_falls_back_to_the_maximum_512()
     {
         var state = await new Rig().Build().GetAsync(OfficeA);
 
         state.Enabled.ShouldBeFalse();
-        state.MaxMegabytes.ShouldBe(2048);
+        state.MaxMegabytes.ShouldBe(512);
         state.OfficeId.ShouldBe(OfficeA);
     }
 
     [Fact]
-    public async Task Turning_one_office_on_with_a_250_MB_limit_leaves_the_other_off_at_2048()
+    public async Task Turning_one_office_on_with_a_250_MB_limit_leaves_the_other_off_at_the_512_fallback()
     {
         var rig = new Rig();
         var service = rig.Build();
@@ -113,7 +113,7 @@ public class LargeUploadsSettingsAppServiceTests
         a.MaxMegabytes.ShouldBe(250);
         var b = await service.GetAsync(OfficeB);
         b.Enabled.ShouldBeFalse();
-        b.MaxMegabytes.ShouldBe(2048);
+        b.MaxMegabytes.ShouldBe(512);
     }
 
     [Fact]
@@ -138,9 +138,9 @@ public class LargeUploadsSettingsAppServiceTests
     [InlineData(10)]
     [InlineData(0)]
     [InlineData(-1)]
-    [InlineData(2049)]
+    [InlineData(513)]
     [InlineData(int.MaxValue)]
-    public async Task A_size_outside_11_to_2048_is_refused_with_its_code_and_nothing_is_written(int megabytes)
+    public async Task A_size_outside_11_to_512_is_refused_with_its_code_and_nothing_is_written(int megabytes)
     {
         var rig = new Rig();
 
@@ -153,8 +153,8 @@ public class LargeUploadsSettingsAppServiceTests
 
     [Theory]
     [InlineData(11)]
-    [InlineData(2048)]
-    public async Task The_edges_11_and_2048_are_accepted(int megabytes)
+    [InlineData(512)]
+    public async Task The_edges_11_and_512_are_accepted(int megabytes)
     {
         (await new Rig().Build().SetAsync(OfficeA, true, megabytes)).MaxMegabytes.ShouldBe(megabytes);
     }
@@ -164,12 +164,12 @@ public class LargeUploadsSettingsAppServiceTests
     [InlineData("5")]
     [InlineData("99999")]
     [InlineData(null)]
-    public async Task A_garbage_stored_size_reads_as_2048(string? stored)
+    public async Task A_garbage_stored_size_falls_back_to_the_maximum_512(string? stored)
     {
         var rig = new Rig();
         rig.Stored[(OfficeA, CaseEvaluationSettings.UploadsPolicy.LargeFilesMaxMegabytes)] = stored;
 
-        (await rig.Build().GetAsync(OfficeA)).MaxMegabytes.ShouldBe(2048);
+        (await rig.Build().GetAsync(OfficeA)).MaxMegabytes.ShouldBe(512);
     }
 
     [Theory]

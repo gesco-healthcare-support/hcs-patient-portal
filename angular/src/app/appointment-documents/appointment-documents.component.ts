@@ -553,7 +553,7 @@ export class AppointmentDocumentsComponent implements OnChanges, OnDestroy {
       : fileTooLargeMessage(limitBytes);
   }
 
-  /** "2 GB" when the office has large files on, else null (nothing new is shown while the switch is off). */
+  /** The office limit in words ("512 MB") when large files are on, else null (nothing new is shown while the switch is off). */
   get largeFileLimitText(): string | null {
     const limit = this.policy.limitBytes();
     return limit > this.maxBytes ? uploadLimitText(limit) : null;
