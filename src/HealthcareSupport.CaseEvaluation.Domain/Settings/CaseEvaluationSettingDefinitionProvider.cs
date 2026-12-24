@@ -1,3 +1,5 @@
+using System.Globalization;
+using HealthcareSupport.CaseEvaluation.AppointmentDocuments;
 using HealthcareSupport.CaseEvaluation.Localization;
 using Microsoft.Extensions.Configuration;
 using Volo.Abp.Identity.Settings;
@@ -84,7 +86,8 @@ public class CaseEvaluationSettingDefinitionProvider : SettingDefinitionProvider
         // office where the System owner or IT Admin turned this on. Visible to clients so the SPA reads
         // it from application-configuration, inherited so an office with no row reads the host default.
         Define(context, CaseEvaluationSettings.UploadsPolicy.LargeFilesEnabled, defaultValue: "false");
-        Define(context, CaseEvaluationSettings.UploadsPolicy.LargeFilesMaxMegabytes, defaultValue: "2048");
+        Define(context, CaseEvaluationSettings.UploadsPolicy.LargeFilesMaxMegabytes,
+            defaultValue: UploadSessionConsts.DefaultOfficeMegabytes.ToString(CultureInfo.InvariantCulture));
 
         // W2-10 + Group L: reminder-policy settings (CCR Sec. 31.5 + Sec. 34(e)
         // + appointment-day + the two document-reminder jobs). The *Anchors

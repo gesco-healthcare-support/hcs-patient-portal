@@ -1,5 +1,6 @@
 import type { FullAuditedEntityDto } from '@abp/ng.core';
 import type { DocumentStatus } from './document-status.enum';
+import type { UploadSessionStatus } from './upload-session-status.enum';
 import type { PacketKind } from './packet-kind.enum';
 import type { PacketGenerationStatus } from './packet-generation-status.enum';
 import type { RequiredDocumentState } from './required-document-state.enum';
@@ -22,6 +23,33 @@ export interface AppointmentDocumentDto extends FullAuditedEntityDto<string> {
   appointmentDocumentTypeId?: string | null;
   otherDocumentTypeName?: string | null;
   isPanelStrikeList?: boolean;
+}
+
+export interface AppointmentDocumentUploadSessionCreateDto {
+  fileName: string;
+  fileSize?: number;
+  documentName?: string | null;
+  appointmentDocumentTypeId?: string | null;
+  otherDocumentTypeName?: string | null;
+  isPanelStrikeList?: boolean;
+  replaceDocumentId?: string | null;
+}
+
+export interface AppointmentDocumentUploadSessionDto {
+  sessionId?: string;
+  chunkSize?: number;
+  totalChunks?: number;
+}
+
+export interface AppointmentDocumentUploadSessionStatusDto {
+  sessionId?: string;
+  status?: UploadSessionStatus;
+  fileName?: string;
+  fileSize?: number;
+  chunkSize?: number;
+  totalChunks?: number;
+  receivedChunks?: number[];
+  missingChunks?: number[];
 }
 
 export interface AppointmentPacketDto extends FullAuditedEntityDto<string> {

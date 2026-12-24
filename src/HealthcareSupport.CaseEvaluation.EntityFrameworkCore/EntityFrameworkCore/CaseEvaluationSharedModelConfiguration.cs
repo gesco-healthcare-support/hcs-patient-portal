@@ -525,6 +525,7 @@ internal static class CaseEvaluationSharedModelConfiguration
             b.Property(x => x.BlobName).HasColumnName("BlobName").IsRequired().HasMaxLength(HealthcareSupport.CaseEvaluation.AppointmentDocuments.AppointmentDocumentConsts.BlobNameMaxLength);
             b.Property(x => x.ContentType).HasColumnName("ContentType").HasMaxLength(HealthcareSupport.CaseEvaluation.AppointmentDocuments.AppointmentDocumentConsts.ContentTypeMaxLength);
             b.Property(x => x.FileSize).HasColumnName("FileSize");
+            b.Property(x => x.ContentSha256).HasColumnName("ContentSha256").HasMaxLength(HealthcareSupport.CaseEvaluation.AppointmentDocuments.AppointmentDocumentConsts.ContentSha256Length).IsFixedLength().IsUnicode(false);
             b.Property(x => x.UploadedByUserId).HasColumnName("UploadedByUserId");
             // W2-11: review-state columns. G6/H2.2: no DB default -- the entity
             // property initialiser sets Status = Uploaded; OLD has no DB default.
@@ -564,6 +565,7 @@ internal static class CaseEvaluationSharedModelConfiguration
             b.Property(x => x.FileName).HasColumnName("FileName").IsRequired().HasMaxLength(HealthcareSupport.CaseEvaluation.AppointmentDocuments.AppointmentDocumentConsts.FileNameMaxLength);
             b.Property(x => x.ContentType).HasColumnName("ContentType").HasMaxLength(HealthcareSupport.CaseEvaluation.AppointmentDocuments.AppointmentDocumentConsts.ContentTypeMaxLength);
             b.Property(x => x.FileSize).HasColumnName("FileSize");
+            b.Property(x => x.ContentSha256).HasColumnName("ContentSha256").HasMaxLength(HealthcareSupport.CaseEvaluation.AppointmentDocuments.AppointmentDocumentConsts.ContentSha256Length).IsFixedLength().IsUnicode(false);
             b.Property(x => x.UploadedByUserId).HasColumnName("UploadedByUserId");
             b.Property(x => x.Status).HasColumnName("Status");
             b.Property(x => x.RejectionReason).HasColumnName("RejectionReason").HasMaxLength(HealthcareSupport.CaseEvaluation.AppointmentDocuments.AppointmentPacketConsts.RejectionReasonMaxLength);

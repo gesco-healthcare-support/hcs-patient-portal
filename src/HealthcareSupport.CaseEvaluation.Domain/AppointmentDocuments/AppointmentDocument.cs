@@ -47,6 +47,14 @@ public class AppointmentDocument : FullAuditedAggregateRoot<Guid>, IMultiTenant
 
     public virtual long FileSize { get; set; }
 
+    /// <summary>
+    /// Lower-case hex SHA-256 of the exact bytes stored under <see cref="BlobName"/>, computed in the background
+    /// scan pass as the file goes to storage (2026-12-21). Null for a file stored before the hash existed, and
+    /// whenever the pass could not vouch for it (see <c>HashingReadStream</c>). Sent to the Case Tracker so it can
+    /// verify a download. A replacement stores a NEW value; the superseded file keeps its own on its version row.
+    /// </summary>
+    public virtual string? ContentSha256 { get; set; }
+
     public virtual Guid UploadedByUserId { get; set; }
 
     /// <summary>W2-11: review state. Defaults to Uploaded; flipped by Approve/Reject AppService methods.</summary>

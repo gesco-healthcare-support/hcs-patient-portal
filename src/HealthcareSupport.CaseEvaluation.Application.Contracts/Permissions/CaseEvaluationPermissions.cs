@@ -494,7 +494,7 @@ public static class CaseEvaluationPermissions
     /// 2026-12-21 -- large file uploads (release 2). <see cref="Default"/> lets host staff SEE which offices
     /// have the per-office switch on; <see cref="ManageLargeFiles"/> turns it on or off. Both are
     /// registered MultiTenancySides.Host, so ABP never grants them inside an office: whether an office is
-    /// ready for 2 GB uploads depends on the server's disk and the Case Tracker, which an office cannot
+    /// ready for large uploads depends on the server's disk and the Case Tracker, which an office cannot
     /// judge. Only the System owner (host admin) and IT Admin hold ManageLargeFiles, NOT the Staff Supervisor.
     /// </summary>
     public static class Uploads

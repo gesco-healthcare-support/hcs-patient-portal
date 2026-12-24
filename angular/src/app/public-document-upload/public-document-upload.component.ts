@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
+import { ChangeDetectionStrategy, Component, OnDestroy, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { ActivatedRoute } from '@angular/router';
@@ -6,6 +6,17 @@ import { RestService } from '@abp/ng.core';
 import { ALLOWED_DOCUMENT_EXTENSIONS } from '../appointment-documents/document-upload.constants';
 import { unsupportedTypeMessage } from '../appointment-documents/document-upload.validation';
 import { FileDropZoneDirective } from '../appointment-documents/file-drop-zone.directive';
+import { ChunkedUploadProgressComponent } from '../appointment-documents/chunked-upload-progress.component';
+import { ChunkedUploader } from '../appointment-documents/chunked-uploader';
+import {
+  ChunkedUploadError,
+  ChunkedUploadHandle,
+} from '../appointment-documents/chunked-upload.models';
+import {
+  fileTooLargeMessage,
+  uploadLimitText,
+} from '../appointment-documents/document-upload-routing';
+import { UploadPolicyService } from '../appointment-documents/upload-policy.service';
 
 type UploadState = 'idle' | 'uploading' | 'success' | 'error';
 
@@ -23,7 +34,7 @@ type UploadState = 'idle' | 'uploading' | 'success' | 'error';
   selector: 'app-public-document-upload',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.Default,
-  imports: [CommonModule, FileDropZoneDirective],
+  imports: [CommonModule, FileDropZoneDirective, ChunkedUploadProgressComponent],
   templateUrl: './public-document-upload.component.html',
   styles: [
     `
@@ -87,14 +98,27 @@ type UploadState = 'idle' | 'uploading' | 'success' | 'error';
     `,
   ],
 })
-export class PublicDocumentUploadComponent {
+export class PublicDocumentUploadComponent implements OnDestroy {
   private readonly route = inject(ActivatedRoute);
   private readonly restService = inject(RestService);
+  private readonly uploader = inject(ChunkedUploader);
+  private readonly policy = inject(UploadPolicyService);
 
   private readonly id = this.route.snapshot.paramMap.get('id') ?? '';
   private readonly verificationCode = this.route.snapshot.paramMap.get('verificationCode') ?? '';
 
-  readonly maxBytes = 10 * 1024 * 1024; // matches the server app-layer cap
+  readonly maxBytes = 10 * 1024 * 1024; // matches the server app-layer cap for the single-request route
+
+  /** True when this file had already been uploaded in full on an earlier try (its reply was lost). */
+  alreadyUploaded = false;
+
+  /** The chunked upload in flight, or null. */
+  chunkedHandle: ChunkedUploadHandle | null = null;
+
+  /** "10 MB" while large files are off; the office's limit ("512 MB" at most) when they are on. */
+  get limitText(): string {
+    return uploadLimitText(this.policy.limitBytes());
+  }
   /**
    * Item G (2026-08-22): derived from the shared allow-list rather than restated. This local copy
    * had already drifted once -- it is the reason a format widened elsewhere would still be rejected
@@ -143,8 +167,17 @@ export class PublicDocumentUploadComponent {
       this.fail(unsupportedTypeMessage(extension ? `.${extension}` : ''));
       return;
     }
-    if (this.selectedFile.size > this.maxBytes) {
-      this.fail(`File exceeds the ${this.maxBytes / (1024 * 1024)} MB limit.`);
+    const choice = this.policy.choose(this.selectedFile.size);
+    if (choice.route === 'single' && this.selectedFile.size > choice.limitBytes) {
+      this.fail(
+        choice.limitBytes === this.maxBytes
+          ? `File exceeds the ${this.maxBytes / (1024 * 1024)} MB limit.`
+          : fileTooLargeMessage(choice.limitBytes),
+      );
+      return;
+    }
+    if (choice.route === 'chunked') {
+      this.uploadInChunks(this.selectedFile);
       return;
     }
 
@@ -175,6 +208,47 @@ export class PublicDocumentUploadComponent {
       });
   }
 
+  /**
+   * A file over 10 MB goes in chunks (the office switched large files on). Failures show the plain text for
+   * the status; choosing Upload again after an interruption carries on where it stopped.
+   */
+  private uploadInChunks(file: File): void {
+    this.state = 'uploading';
+    this.errorMessage = '';
+    const handle = this.uploader.start({
+      file,
+      target: { kind: 'link', documentId: this.id, verificationCode: this.verificationCode },
+    });
+    this.chunkedHandle = handle;
+    handle.result$.subscribe({
+      next: (outcome) => {
+        this.alreadyUploaded = outcome.alreadyUploaded;
+        this.state = 'success';
+      },
+      error: (err: ChunkedUploadError) => {
+        this.state = 'error';
+        this.errorMessage = err.userMessage;
+        this.chunkedHandle = null;
+      },
+      complete: () => {
+        // Cancelled (or the page is closing): back to the picker.
+        if (this.state === 'uploading') {
+          this.state = 'idle';
+        }
+        this.chunkedHandle = null;
+      },
+    });
+  }
+
+  cancelUpload(): void {
+    this.chunkedHandle?.cancel();
+  }
+
+  ngOnDestroy(): void {
+    // Leaving the page keeps the server session, so choosing the same file again resumes.
+    this.chunkedHandle?.detach();
+  }
+
   private fail(message: string): void {
     this.state = 'error';
     this.errorMessage = message;
@@ -188,7 +262,7 @@ export class PublicDocumentUploadComponent {
       case 429:
         return 'Too many attempts. Please wait a while and try again.';
       case 413:
-        return 'That file is too large. Please upload a file up to 10 MB.';
+        return `That file is too large. Please upload a file up to ${this.limitText}.`;
       case 403:
       case 404:
         return 'This upload link is invalid or has expired, or the appointment is no longer accepting documents.';

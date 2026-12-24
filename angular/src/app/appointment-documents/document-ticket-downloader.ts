@@ -8,7 +8,7 @@ import { AppointmentDocumentUrls } from './appointment-document-urls';
  *
  * The old way fetched the whole file as a Blob through HttpClient, because a plain link cannot carry
  * the bearer token. That keeps up to the whole file in memory twice (the Blob, then the object URL),
- * which does not scale to the 2 GB ceiling of release 2.
+ * which does not scale to the large-file ceiling of release 2 (512 MB per office).
  *
  * Now: an authorized POST issues a one-time ticket (same permission and checks as the old GET; valid
  * 60 s, single use, bound to this user, document and office; the PHI access row is written at issue).

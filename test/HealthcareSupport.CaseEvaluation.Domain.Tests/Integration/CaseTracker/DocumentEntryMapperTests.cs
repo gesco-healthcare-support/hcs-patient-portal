@@ -118,6 +118,24 @@ public class DocumentEntryMapperTests
     }
 
     [Fact]
+    public void FromDocument_CarriesTheContentHash_WhenTheDocumentHasOne()
+    {
+        var hash = new string('a', 64);
+        var doc = NewDocument();
+        doc.ContentSha256 = hash;
+
+        var entry = DocumentEntryMapper.FromDocument(doc, null, TenantId);
+
+        entry.Sha256.ShouldBe(hash);
+    }
+
+    [Fact]
+    public void FromDocument_SendsNullForADocumentStoredBeforeTheHashExisted()
+    {
+        DocumentEntryMapper.FromDocument(NewDocument(), null, TenantId).Sha256.ShouldBeNull();
+    }
+
+    [Fact]
     public void FromDocument_PassesThroughANullContentType()
     {
         // Content type is client-supplied on upload, so it can legitimately be absent.
@@ -149,6 +167,7 @@ public class DocumentEntryMapperTests
         entry.Kind.ShouldBe("Patient");
         entry.ContentType.ShouldBe("application/pdf");
         entry.FileSize.ShouldBeNull();
+        entry.Sha256.ShouldBeNull();
         entry.Status.ShouldBe("Generated");
         entry.DocumentName.ShouldBe("Patient Packet");
         entry.FileName.ShouldStartWith("A00065_Patient Packet_");
