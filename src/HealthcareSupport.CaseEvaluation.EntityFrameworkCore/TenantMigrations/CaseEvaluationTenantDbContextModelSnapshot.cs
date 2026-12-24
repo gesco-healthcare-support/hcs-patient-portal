@@ -1048,6 +1048,13 @@ namespace HealthcareSupport.CaseEvaluation.TenantMigrations
                         .HasColumnType("nvarchar(40)")
                         .HasColumnName("ConcurrencyStamp");
 
+                    b.Property<string>("ContentSha256")
+                        .HasMaxLength(64)
+                        .IsUnicode(false)
+                        .HasColumnType("char(64)")
+                        .HasColumnName("ContentSha256")
+                        .IsFixedLength();
+
                     b.Property<string>("ContentType")
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)")
@@ -1406,6 +1413,13 @@ namespace HealthcareSupport.CaseEvaluation.TenantMigrations
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)")
                         .HasColumnName("BlobName");
+
+                    b.Property<string>("ContentSha256")
+                        .HasMaxLength(64)
+                        .IsUnicode(false)
+                        .HasColumnType("char(64)")
+                        .HasColumnName("ContentSha256")
+                        .IsFixedLength();
 
                     b.Property<string>("ContentType")
                         .HasMaxLength(100)

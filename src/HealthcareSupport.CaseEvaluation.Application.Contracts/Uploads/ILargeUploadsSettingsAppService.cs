@@ -13,6 +13,6 @@ public interface ILargeUploadsSettingsAppService : IApplicationService
 {
     Task<LargeUploadsStateDto> GetAsync(Guid officeId);
 
-    /// <summary>Sets both values for one office. <paramref name="maxMegabytes"/> must be a whole number from 11 to 2048, else 400.</summary>
+    /// <summary>Sets both values for one office. <paramref name="maxMegabytes"/> must be a whole number from 11 to 512, else 400.</summary>
     Task<LargeUploadsStateDto> SetAsync(Guid officeId, bool enabled, int maxMegabytes);
 }

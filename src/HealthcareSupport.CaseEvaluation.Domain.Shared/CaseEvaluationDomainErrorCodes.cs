@@ -1536,7 +1536,7 @@ public static class CaseEvaluationDomainErrorCodes
     public const string UploadsOfficeLimitExceeded =
         "CaseEvaluation:Uploads.OfficeLimitExceeded";
 
-    /// <summary>The per-office size setting was given a value outside 11..2048. 400.</summary>
+    /// <summary>The per-office size setting was given a value outside 11..512. 400.</summary>
     public const string UploadsMaxMegabytesInvalid =
         "CaseEvaluation:Uploads.MaxMegabytesInvalid";
 
