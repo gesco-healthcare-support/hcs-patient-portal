@@ -890,11 +890,11 @@
     "ExternalLogins:Confirm:OnBody": "{0} will be able to sign in again. Whether their email is confirmed does not change.",
     "ExternalLogins:Confirm:Cancel": "Cancel",
     "CaseEvaluation:Uploads.LargeFilesNotEnabled": "Large file uploads aren't turned on for this practice yet. Please upload files of 10 MB or less, or contact the office.",
-    "CaseEvaluation:Uploads.FileTooLarge": "This file is too large. The most we can accept is 2 GB. Please split it into smaller files and upload them one by one.",
+    "CaseEvaluation:Uploads.FileTooLarge": "This file is too large to upload. Please contact the office to arrange another way to send it.",
     "CaseEvaluation:Uploads.OfficeLimitExceeded": "This file is larger than the {MaxMegabytes} MB this practice accepts. Please upload a smaller file, or split it into several files.",
-    "CaseEvaluation:Uploads.MaxMegabytesInvalid": "The largest file size must be a whole number of megabytes from 11 to 2048.",
+    "CaseEvaluation:Uploads.MaxMegabytesInvalid": "The largest file size must be a whole number of megabytes from 11 to 512.",
     "Setting:CaseEvaluation.Uploads.LargeFilesMaxMegabytes": "Largest large-upload file (MB)",
-    "Setting:CaseEvaluation.Uploads.LargeFilesMaxMegabytes:Description": "The biggest file this practice accepts through large uploads, in megabytes (11 to 2048, never above 2 GB). Default 2048.",
+    "Setting:CaseEvaluation.Uploads.LargeFilesMaxMegabytes:Description": "The biggest file this practice accepts through large uploads, in megabytes (11 to 512). Default 256.",
     "CaseEvaluation:Uploads.SessionNotFound": "We couldn't find this upload. Please pick the file again and start over.",
     "CaseEvaluation:Uploads.SessionNotOpen": "This upload has expired or was already finished. Please pick the file again and start over.",
     "CaseEvaluation:Uploads.ChunkInvalid": "A piece of the file did not arrive correctly. It will be sent again.",
@@ -910,7 +910,7 @@
     "Permission:Uploads": "See whether large file uploads are turned on",
     "Permission:Uploads.ManageLargeFiles": "Turn large file uploads on or off for an office",
     "Setting:CaseEvaluation.Uploads.LargeFilesEnabled": "Large file uploads",
-    "Setting:CaseEvaluation.Uploads.LargeFilesEnabled:Description": "When on, files over 10 MB (up to 2 GB) can be uploaded in pieces. Off by default; turned on per practice by the System owner or IT Admin.",
+    "Setting:CaseEvaluation.Uploads.LargeFilesEnabled:Description": "When on, files over 10 MB can be uploaded in pieces, up to the size set below. Off by default; turned on per practice by the System owner or IT Admin.",
     "ExternalLogins:Toast:Off": "{0} is switched off.",
     "ExternalLogins:Toast:On": "{0} is switched on."
   }

@@ -8,12 +8,16 @@
       </p>
     } @else if (state === 'success') {
       <p class="msg success">
+        @if (alreadyUploaded) {
+          This file was already uploaded.
+        }
         Thank you. Your document has been received. We check every file for viruses first, then it
         goes to the office for review.
       </p>
     } @else {
       <p class="hint">
-        Choose the document to upload (PDF, Word, Excel, text, TIFF, JPG, PNG or HEIC, up to 10 MB).
+        Choose the document to upload (PDF, Word, Excel, text, TIFF, JPG, PNG or HEIC, up to
+        {{ limitText }}).
       </p>
 
       <!-- Item H (2026-08-22): drop is an alternative to the picker, never a replacement. -->
@@ -33,6 +37,13 @@
         />
         <p class="file-drop-zone__hint">or drop the file here</p>
       </div>
+
+      @if (chunkedHandle) {
+        <app-chunked-upload-progress
+          [progress]="chunkedHandle.progress()"
+          (cancelled)="cancelUpload()"
+        />
+      }
 
       @if (errorMessage) {
         <p class="msg error">{{ errorMessage }}</p>

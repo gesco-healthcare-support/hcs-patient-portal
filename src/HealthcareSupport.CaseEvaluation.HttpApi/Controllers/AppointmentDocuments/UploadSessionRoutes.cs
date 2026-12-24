@@ -14,7 +14,7 @@ namespace HealthcareSupport.CaseEvaluation.Controllers.AppointmentDocuments;
 /// so a party is not held to two large files an hour;</item>
 /// <item>the chunk PUTs, the status GET and the abort DELETE are not counted, because they are not POSTs.</item>
 /// </list>
-/// <para>A 2 GB file is 239 chunk requests, which a 5-an-hour request budget could never carry. What bounds the
+/// <para>A file at the 512 MB office maximum is 64 chunk requests, which a 5-an-hour request budget could never carry. What bounds the
 /// anonymous page instead is the session limits: one open upload per link and two per address.</para>
 /// </remarks>
 public static class UploadSessionRoutes

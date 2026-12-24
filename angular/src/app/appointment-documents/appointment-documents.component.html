@@ -102,6 +102,11 @@
           />
           <p class="file-drop-zone__hint">or drop a file here</p>
         </div>
+        @if (largeFileLimitText) {
+          <div class="form-text" data-testid="large-file-limit">
+            Files up to {{ largeFileLimitText }} are accepted.
+          </div>
+        }
       </div>
       <button
         type="button"
@@ -113,6 +118,13 @@
         {{ isUploading ? 'Uploading...' : 'Upload' }}
       </button>
     </div>
+    @if (chunkedHandle) {
+      <app-chunked-upload-progress
+        [progress]="chunkedHandle.progress()"
+        [label]="chunkedLabel"
+        (cancelled)="cancelChunked()"
+      />
+    }
 
     @if (isLoading) {
       <div class="text-muted small">Loading documents...</div>
