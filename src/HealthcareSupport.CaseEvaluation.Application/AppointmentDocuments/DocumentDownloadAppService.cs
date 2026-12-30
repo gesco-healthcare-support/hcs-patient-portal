@@ -21,7 +21,9 @@ namespace HealthcareSupport.CaseEvaluation.AppointmentDocuments;
 /// <para>Every refusal returns null, so the caller sends one 404 and nothing says which check failed.</para>
 /// <para>Re-checks at redeem, because up to 60 seconds have passed since issue:</para>
 /// <list type="number">
-/// <item><description>the ticket's office is the CURRENT office, so a link cannot be used on another office's host;</description></item>
+/// <item><description>the ticket's office does not contradict the host the link arrived on, so a link cannot be
+/// used on ANOTHER office's host. A request on the host origin carries no office - that is where internal staff
+/// work - and takes the office from the ticket;</description></item>
 /// <item><description>the issuing user still exists, is active and is not locked out, so switching someone off
 /// stops their already-issued links;</description></item>
 /// <item><description>the document is still there, still on the same appointment, not the placeholder, and still
@@ -58,38 +60,52 @@ public class DocumentDownloadAppService : CaseEvaluationAppService, IDocumentDow
             return null;
         }
 
-        if (item.TenantId != CurrentTenant.Id)
+        // The redeem is anonymous, so the office comes from the HOST HEADER, not from a user. Internal staff
+        // work inside an office from the HOST origin (the reserved host slug), which resolves to no office at
+        // all, so their ticket arrives here with a null office while the ticket itself carries the office it
+        // was issued in. Take the office from the ticket. A ticket that arrives on a DIFFERENT office's host
+        // is still refused, which is the whole of what the stamp was ever for.
+        if (CurrentTenant.Id is not null && item.TenantId != CurrentTenant.Id)
         {
             return null;
         }
 
-        if (!await IssuerCanStillDownloadAsync(item.UserId))
+        // Not optional, and not a tidy-up. Everything below resolves against the CURRENT office: the issuer
+        // lookup and the document query read that office's database, and the blob's bucket and key are
+        // computed from it inside OpenAsync. In host context all three would resolve against the host, which
+        // holds none of them, so relaxing the check above without this would only move the 404.
+        using (CurrentTenant.Change(item.TenantId))
         {
-            return null;
-        }
+            if (!await IssuerCanStillDownloadAsync(item.UserId))
+            {
+                return null;
+            }
 
-        var entity = await _documentRepository.FindAsync(item.DocumentId);
-        if (entity is null || entity.AppointmentId != item.AppointmentId || !IsDownloadable(entity))
-        {
-            return null;
-        }
+            var entity = await _documentRepository.FindAsync(item.DocumentId);
+            if (entity is null || entity.AppointmentId != item.AppointmentId || !IsDownloadable(entity))
+            {
+                return null;
+            }
 
-        var stored = await _objectReader.OpenAsync<AppointmentDocumentsContainer>(entity.BlobName);
-        if (stored is null)
-        {
-            return null;
-        }
+            // The stream outlives this scope, which is safe: OpenAsync resolves the bucket and key here and
+            // captures them, so nothing read later consults the ambient office.
+            var stored = await _objectReader.OpenAsync<AppointmentDocumentsContainer>(entity.BlobName);
+            if (stored is null)
+            {
+                return null;
+            }
 
-        Logger.LogInformation(
-            "Download ticket redeemed: document {DocumentId}, issued by user {UserId}",
-            entity.Id, item.UserId);
-        return new DownloadResult
-        {
-            Content = stored.Content,
-            ContentLength = stored.Length,
-            FileName = entity.FileName,
-            ContentType = entity.ContentType ?? "application/octet-stream",
-        };
+            Logger.LogInformation(
+                "Download ticket redeemed: document {DocumentId}, issued by user {UserId}",
+                entity.Id, item.UserId);
+            return new DownloadResult
+            {
+                Content = stored.Content,
+                ContentLength = stored.Length,
+                FileName = entity.FileName,
+                ContentType = entity.ContentType ?? "application/octet-stream",
+            };
+        }
     }
 
     private async Task<bool> IssuerCanStillDownloadAsync(Guid userId)
