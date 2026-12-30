@@ -42,6 +42,13 @@ public abstract class DownloadTicketFlowTests<TStartupModule>
     : CaseEvaluationApplicationTestBase<TStartupModule>
     where TStartupModule : IAbpModule
 {
+    /// <summary>
+    /// No office at all: what <c>CurrentTenant.Id</c> is for a request that arrives on the HOST origin.
+    /// Internal staff working inside an office reach the api that way, so this is the production shape for
+    /// every Gesco user, not an edge case.
+    /// </summary>
+    private static readonly Guid? HostOrigin = null;
+
     private static readonly Guid OfficeA = TenantsTestData.TenantARef;
     private static readonly Guid OfficeB = TenantsTestData.TenantBRef;
     private static readonly Guid AppointmentA = AppointmentsTestData.Appointment1Id;
@@ -98,10 +105,19 @@ public abstract class DownloadTicketFlowTests<TStartupModule>
         }
     }
 
-    /// <summary>The anonymous redeem on a host that resolves to <paramref name="office"/>.</summary>
-    private async Task<DownloadResult?> RedeemAnonymouslyAsync(string ticket, Guid? office = null)
+    /// <summary>
+    /// The anonymous redeem on a host that resolves to <paramref name="office"/>, or to no office at all
+    /// when that is <see cref="HostOrigin"/>.
+    /// </summary>
+    /// <remarks>
+    /// <paramref name="office"/> is deliberately NOT optional. It used to default to <see cref="OfficeA"/>,
+    /// so every test entered an office and the one shape production actually uses for internal staff - the
+    /// host origin, with no office - was one no test could express. That default hid a complete outage of
+    /// internal downloads for eight days. Stating the context at each call site is the point.
+    /// </remarks>
+    private async Task<DownloadResult?> RedeemAnonymouslyAsync(string ticket, Guid? office)
     {
-        using (_currentTenant.Change(office ?? OfficeA))
+        using (_currentTenant.Change(office))
         {
             return await WithUnitOfWorkAsync(() => _redeem.RedeemAsync(ticket));
         }
@@ -161,7 +177,7 @@ public abstract class DownloadTicketFlowTests<TStartupModule>
         var document = await InsertDocumentAsync();
         var ticket = await IssueAsync(document.Id);
 
-        var result = await RedeemAnonymouslyAsync(ticket);
+        var result = await RedeemAnonymouslyAsync(ticket, OfficeA);
 
         result.ShouldNotBeNull();
         result!.FileName.ShouldBe("synthetic-intake.pdf");
@@ -178,9 +194,9 @@ public abstract class DownloadTicketFlowTests<TStartupModule>
         var document = await InsertDocumentAsync();
         var ticket = await IssueAsync(document.Id);
 
-        (await RedeemAnonymouslyAsync(ticket)).ShouldNotBeNull();
+        (await RedeemAnonymouslyAsync(ticket, OfficeA)).ShouldNotBeNull();
 
-        (await RedeemAnonymouslyAsync(ticket)).ShouldBeNull();
+        (await RedeemAnonymouslyAsync(ticket, OfficeA)).ShouldBeNull();
     }
 
     [Fact]
@@ -209,7 +225,7 @@ public abstract class DownloadTicketFlowTests<TStartupModule>
     [InlineData("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")]
     public async Task An_unknown_or_malformed_ticket_gets_nothing(string ticket)
     {
-        (await RedeemAnonymouslyAsync(ticket)).ShouldBeNull();
+        (await RedeemAnonymouslyAsync(ticket, OfficeA)).ShouldBeNull();
     }
 
     [Fact]
@@ -222,46 +238,69 @@ public abstract class DownloadTicketFlowTests<TStartupModule>
         item.ExpiresAtUtc = DateTime.UtcNow.AddSeconds(-1);
         await _cache.SetAsync(key, item, new DistributedCacheEntryOptions { AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(1) });
 
-        (await RedeemAnonymouslyAsync(ticket)).ShouldBeNull();
+        (await RedeemAnonymouslyAsync(ticket, OfficeA)).ShouldBeNull();
     }
 
     // ------------------------------------------------------------------ what it is bound to
 
     [Fact]
-    public async Task A_ticket_stamped_for_office_A_cannot_be_redeemed_on_office_Bs_host_even_when_the_rest_lines_up()
+    public async Task A_ticket_stamped_for_office_A_is_refused_on_office_Bs_host_even_though_everything_else_would_let_it_through()
     {
-        // A document and an active user that genuinely exist in office B, so only the office stamp can refuse.
-        var documentInB = await InsertDocumentAsync(OfficeB, AppointmentB);
-        var ticket = new string('A', 43);
-        await _cache.SetAsync(DownloadTicketService.KeyFor(ticket), new DownloadTicketCacheItem
-        {
-            UserId = IdentityUsersTestData.Patient2UserId,
-            TenantId = OfficeA,
-            DocumentId = documentInB.Id,
-            AppointmentId = AppointmentB,
-            IssuedAtUtc = DateTime.UtcNow,
-            ExpiresAtUtc = DateTime.UtcNow.AddSeconds(60),
-        }, new DistributedCacheEntryOptions { AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(1) });
+        // The document, the appointment and the issuing user are all office A's, and the ticket is issued the
+        // ordinary way, so after the office is taken from the ticket every remaining check WOULD pass. The
+        // only thing wrong is the host the link arrived on. Delete the refusal and this test goes green, which
+        // is what makes it worth having.
+        //
+        // The earlier version of this pair put the document and the user in office B instead. That refused for
+        // a second reason - the issuer is not an office A user - so it stayed green with the refusal removed
+        // entirely, and proved nothing about the stamp.
+        var document = await InsertDocumentAsync();
+        var ticket = await IssueAsync(document.Id);
 
         (await RedeemAnonymouslyAsync(ticket, OfficeB)).ShouldBeNull();
     }
 
     [Fact]
-    public async Task The_same_ticket_stamped_for_office_B_does_redeem_on_office_B_so_the_refusal_above_is_about_the_stamp()
+    public async Task The_same_shape_on_its_own_offices_host_goes_through_so_the_refusal_above_is_only_about_the_host()
     {
-        var documentInB = await InsertDocumentAsync(OfficeB, AppointmentB);
-        var ticket = new string('B', 43);
-        await _cache.SetAsync(DownloadTicketService.KeyFor(ticket), new DownloadTicketCacheItem
-        {
-            UserId = IdentityUsersTestData.Patient2UserId,
-            TenantId = OfficeB,
-            DocumentId = documentInB.Id,
-            AppointmentId = AppointmentB,
-            IssuedAtUtc = DateTime.UtcNow,
-            ExpiresAtUtc = DateTime.UtcNow.AddSeconds(60),
-        }, new DistributedCacheEntryOptions { AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(1) });
+        // Identical in every respect to the test above except the host. Without this, that one could be green
+        // because the setup is broken rather than because the stamp refused.
+        var document = await InsertDocumentAsync();
+        var ticket = await IssueAsync(document.Id);
 
-        (await RedeemAnonymouslyAsync(ticket, OfficeB)).ShouldNotBeNull();
+        (await RedeemAnonymouslyAsync(ticket, OfficeA)).ShouldNotBeNull();
+    }
+
+    [Fact]
+    public async Task A_ticket_issued_inside_an_office_redeems_on_the_host_origin_where_internal_staff_work()
+    {
+        // The production path for every Gesco user: the ticket is issued inside the office, but the staff SPA
+        // reaches the api on the HOST origin, so the redeem resolves to no office. The office must come from
+        // the ticket. Asserted on the bytes, not merely on "not null", so it cannot pass on an empty result.
+        var document = await InsertDocumentAsync();
+        var ticket = await IssueAsync(document.Id);
+
+        var result = await RedeemAnonymouslyAsync(ticket, HostOrigin);
+
+        result.ShouldNotBeNull();
+        result!.FileName.ShouldBe("synthetic-intake.pdf");
+        result.ContentType.ShouldBe("application/pdf");
+        result.ContentLength.ShouldBe(Bytes.Length);
+        using var copy = new MemoryStream();
+        await result.Content.CopyToAsync(copy);
+        copy.ToArray().ShouldBe(Bytes);
+    }
+
+    [Fact]
+    public async Task The_host_origin_is_not_a_way_round_the_other_checks_so_a_switched_off_issuer_is_refused_there_too()
+    {
+        // Host context used to refuse everything outright, so taking the office from the ticket is the first
+        // time these checks run on that path at all. This pins that the path is the same gauntlet, not a gap.
+        var document = await InsertDocumentAsync();
+        var ticket = await IssueAsync(document.Id);
+        await WithUserAsync(user => user.SetIsActive(false));
+
+        (await RedeemAnonymouslyAsync(ticket, HostOrigin)).ShouldBeNull();
     }
 
     [Fact]
@@ -271,7 +310,7 @@ public abstract class DownloadTicketFlowTests<TStartupModule>
         var ticket = await IssueAsync(document.Id);
         await WithUserAsync(user => user.SetIsActive(false));
 
-        (await RedeemAnonymouslyAsync(ticket)).ShouldBeNull();
+        (await RedeemAnonymouslyAsync(ticket, OfficeA)).ShouldBeNull();
     }
 
     [Fact]
@@ -288,7 +327,7 @@ public abstract class DownloadTicketFlowTests<TStartupModule>
             });
         }
 
-        (await RedeemAnonymouslyAsync(ticket)).ShouldBeNull();
+        (await RedeemAnonymouslyAsync(ticket, OfficeA)).ShouldBeNull();
     }
 
     [Fact]
@@ -306,7 +345,7 @@ public abstract class DownloadTicketFlowTests<TStartupModule>
             });
         }
 
-        (await RedeemAnonymouslyAsync(ticket)).ShouldBeNull();
+        (await RedeemAnonymouslyAsync(ticket, OfficeA)).ShouldBeNull();
     }
 
     private async Task WithUserAsync(Action<IdentityUser> change)
@@ -334,7 +373,7 @@ public abstract class DownloadTicketFlowTests<TStartupModule>
         var ticket = await IssueAsync(document.Id);
         await MutateDocumentAsync(document.Id, d => d.Status = status);
 
-        (await RedeemAnonymouslyAsync(ticket)).ShouldBeNull();
+        (await RedeemAnonymouslyAsync(ticket, OfficeA)).ShouldBeNull();
     }
 
     [Fact]
@@ -347,7 +386,7 @@ public abstract class DownloadTicketFlowTests<TStartupModule>
             await WithUnitOfWorkAsync(() => _documentRepository.DeleteAsync(document.Id, autoSave: true));
         }
 
-        (await RedeemAnonymouslyAsync(ticket)).ShouldBeNull();
+        (await RedeemAnonymouslyAsync(ticket, OfficeA)).ShouldBeNull();
     }
 
     [Fact]
@@ -357,7 +396,7 @@ public abstract class DownloadTicketFlowTests<TStartupModule>
         var ticket = await IssueAsync(document.Id);
         await MutateDocumentAsync(document.Id, d => d.AppointmentId = AppointmentB);
 
-        (await RedeemAnonymouslyAsync(ticket)).ShouldBeNull();
+        (await RedeemAnonymouslyAsync(ticket, OfficeA)).ShouldBeNull();
     }
 
     [Fact]
@@ -367,7 +406,7 @@ public abstract class DownloadTicketFlowTests<TStartupModule>
         var ticket = await IssueAsync(document.Id);
         _blobs.GetAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns((Stream)null!);
 
-        (await RedeemAnonymouslyAsync(ticket)).ShouldBeNull();
+        (await RedeemAnonymouslyAsync(ticket, OfficeA)).ShouldBeNull();
     }
 
     // ------------------------------------------------------------------ issue runs the same checks as the GET
@@ -416,8 +455,8 @@ public abstract class DownloadTicketFlowTests<TStartupModule>
         var ticket = await IssueAsync(document.Id);
         (await DocumentDownloadedRowsAsync()).ShouldBe(1);
 
-        (await RedeemAnonymouslyAsync(ticket)).ShouldNotBeNull();
-        (await RedeemAnonymouslyAsync(ticket)).ShouldBeNull();
+        (await RedeemAnonymouslyAsync(ticket, OfficeA)).ShouldNotBeNull();
+        (await RedeemAnonymouslyAsync(ticket, OfficeA)).ShouldBeNull();
         (await DocumentDownloadedRowsAsync()).ShouldBe(1);
     }
 
@@ -446,8 +485,8 @@ public abstract class DownloadTicketFlowTests<TStartupModule>
     {
         var document = await InsertDocumentAsync();
         var ticket = await IssueAsync(document.Id);
-        (await RedeemAnonymouslyAsync(ticket)).ShouldNotBeNull();
-        (await RedeemAnonymouslyAsync(ticket)).ShouldBeNull();
+        (await RedeemAnonymouslyAsync(ticket, OfficeA)).ShouldNotBeNull();
+        (await RedeemAnonymouslyAsync(ticket, OfficeA)).ShouldBeNull();
 
         _logs.Messages.ShouldNotBeEmpty("the redeem logs an Info line; an empty capture would prove nothing");
         _logs.Messages.ShouldAllBe(m => !m.Contains(ticket));
